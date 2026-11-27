@@ -67,6 +67,13 @@ const ACTIONS = {
   employer_deleted: 'Employer deleted',
   payroll_list_downloaded: 'Deduction list downloaded',
   payroll_received: 'Salary deductions received',
+  payment_reported: 'Customer says they paid',
+  payment_confirmed: 'Payment confirmed',
+  payment_rejected: 'Payment not found',
+  passcode_reset: 'Passcode reset by staff',
+  passcode_changed: 'Customer changed passcode',
+  purchase_refunded: 'Purchase refunded',
+  customer_paid_back: 'Customer paid back',
 };
 // Download a file (PDF, CSV) that needs the admin login.
 export async function adminDownload(path) {

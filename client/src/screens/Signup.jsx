@@ -164,7 +164,7 @@ export default function Signup() {
     setError('');
     if (pass1.length < 4) {
       setPass1(v);
-      if (v.length === 4 && (/^(\d)\1{3}$/.test(v) || ['1234', '4321', '0123'].includes(v))) {
+      if (v.length === 4 && (/^(\d)\1{3}$/.test(v) || ['1234', '4321', '0123', '9876'].includes(v))) {
         setError('That passcode is too easy to guess. Try another.');
         setTimeout(() => setPass1(''), 500);
       }

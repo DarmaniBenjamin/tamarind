@@ -85,7 +85,9 @@ export default function Store() {
           <div className="admin-grid three">
             <div className="kpi"><span className="kpi-label">Sales</span><span className="kpi-value">{money(s.sales_cents)}</span><span className="kpi-note">{s.sales} purchase{s.sales === 1 ? '' : 's'}</span></div>
             <div className="kpi"><span className="kpi-label">Fees earned</span><span className="kpi-value">{money(s.fees_cents)}</span><span className="kpi-note">Kept from sales</span></div>
-            <div className="kpi"><span className="kpi-label">You owe</span><span className="kpi-value">{money(s.owed_cents)}</span><span className="kpi-note">Not paid out yet</span></div>
+            {s.owed_cents >= 0
+              ? <div className="kpi"><span className="kpi-label">You owe</span><span className="kpi-value">{money(s.owed_cents)}</span><span className="kpi-note">Not paid out yet</span></div>
+              : <div className="kpi"><span className="kpi-label">Store owes you</span><span className="kpi-value">{money(-s.owed_cents)}</span><span className="kpi-note">From refunds. Comes off the next payout</span></div>}
           </div>
 
           <h2 className="h2">Details</h2>
@@ -177,7 +179,7 @@ export default function Store() {
             {s.recent_sales.map((p) => (
               <div key={p.id} className="row">
                 <div className="row-main"><b>{money(p.amount_cents)} · {p.customer}</b>
-                  <small>{dateTime(p.created_at)}{p.cashier ? ` · ${p.cashier}` : ''} · fee {money(p.merchant_fee_cents)} · store took {money(p.down_payment_cents)}</small></div>
+                  <small>{dateTime(p.created_at)}{p.cashier ? ` · ${p.cashier}` : ''} · fee {money(p.merchant_fee_cents)} · store took {money(p.down_payment_cents)}{p.refunded_cents ? ` · ${money(p.refunded_cents)} refunded` : ''}</small></div>
               </div>
             ))}
           </div>

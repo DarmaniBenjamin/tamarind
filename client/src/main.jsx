@@ -11,6 +11,7 @@ import Landing from './screens/Landing.jsx';
 import Signup from './screens/Signup.jsx';
 import VerifyPage from './screens/IdPhotos.jsx';
 import Agreement, { TermsGate, TermsPage } from './screens/Agreement.jsx';
+import { PasscodeGate } from './screens/Passcode.jsx';
 import { useEffect } from 'react';
 import { startLive, stopLive } from './live.js';
 import Home from './screens/Home.jsx';
@@ -39,6 +40,7 @@ function AppShell() {
   return (
     <div className="app">
       <TermsGate />
+      <PasscodeGate />
       <TopNav />
       <main className="screen">
         {/* key makes each screen play its entrance animation */}

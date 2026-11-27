@@ -280,3 +280,21 @@ button.row:disabled { opacity: 0.6; }
   .login-row .row-main { flex-basis: calc(100% - 54px); }
   .login-row .agreement-actions { width: 100%; padding-left: 50px; }
 }
+/* Collections: customers' "I've paid" reports */
+.first-h2 { margin-top: 0; }
+.report-row .row-main small b { color: #fff; }
+@media (max-width: 640px) {
+  .report-row { flex-wrap: wrap; }
+  .report-row .row-main { flex-basis: calc(100% - 50px); }
+  .report-row .agreement-actions { width: 100%; padding-left: 46px; }
+}
+textarea.input { height: auto; min-height: 84px; padding: 12px 14px; resize: vertical; line-height: 1.45; font: inherit; }
+.setting-detail .field + .field { margin-top: 12px; }
+.setting-title { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.setting-title small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.setting-detail .setting-warn { margin: 12px 0 0; }
+.temp-passcode { font-size: 44px; font-weight: 800; text-align: center; letter-spacing: 0.3em; padding: 16px; border-radius: 16px; background: var(--surface-2); }
+.owe-alert { margin: 0 0 14px; align-items: center; background: rgba(255, 196, 0, 0.1); color: #ffe7a3; }
+.owe-alert svg { color: #ffd24d; }
+.owe-alert span { flex: 1; }
+.plan-block .row .btn-pill.ghost { margin-left: 4px; }

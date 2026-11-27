@@ -128,7 +128,7 @@ r.get('/stores/:id', wrap(async (req, res) => {
        FROM store_payouts p LEFT JOIN admins a ON a.id=p.admin_id WHERE p.merchant_id=$1 ORDER BY p.id DESC LIMIT 50`, [id]
   );
   const { rows: recentSales } = await q(
-    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.merchant_fee_cents, p.created_at, u.full_name AS customer, sl.name AS cashier
+    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.merchant_fee_cents, p.refunded_cents, p.created_at, u.full_name AS customer, sl.name AS cashier
        FROM plans p JOIN users u ON u.id=p.user_id
        LEFT JOIN authorizations au ON au.plan_id=p.id
        LEFT JOIN store_logins sl ON sl.id=au.store_login_id

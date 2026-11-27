@@ -8,6 +8,9 @@ export const DEFAULTS = {
   monthlyRatePct: 1,           // interest per month, % of the amount being paid over time
   merchantFeePct: Number(process.env.MERCHANT_FEE_PERCENT || 5), // what stores pay you per purchase
   phoneCodes: false,           // text a code at sign-up to prove the number is theirs (needs SMS set up)
+  payBank: '',                 // bank transfer details shown to customers (bank, account name, number)
+  payInPerson: '',             // where customers can pay in person (address, hours)
+  supportContact: '',          // phone/WhatsApp customers contact (shown e.g. for a forgotten passcode)
 };
 
 // Limits for what can be saved.

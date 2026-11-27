@@ -4,7 +4,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { q, tx } from '../db.js';
 import { requireStore, signStore } from '../auth.js';
-import { authorize } from '../lib/loans.js';
+import { authorize, refundPlan } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
 
 const r = Router();
@@ -79,11 +79,23 @@ r.post('/charge', wrap(async (req, res) => {
     : { approved: false, reason });
 }));
 
+// ---- Returns: refund part or all of one of this store's sales ----
+r.post('/sales/:id/refund', wrap(async (req, res) => {
+  const amountCents = Math.round(Number(req.body.amount) * 100);
+  const reason = String(req.body.reason || '').trim().slice(0, 120) || null;
+  const result = await tx(async (c) => {
+    const { rows: [p] } = await c.query('SELECT merchant_id FROM plans WHERE id=$1', [Number(req.params.id)]);
+    if (!p || p.merchant_id !== req.store.merchant_id) throw fail(404, 'Sale not found');
+    return refundPlan(c, { planId: Number(req.params.id), amountCents, reason, actor: `store:${req.store.id}` });
+  });
+  res.json(result);
+}));
+
 // ---- Sales, money owed by Tamarind, payouts ----
 r.get('/summary', wrap(async (req, res) => {
   const id = req.store.merchant_id;
   const { rows: sales } = await q(
-    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.merchant_fee_cents, p.created_at,
+    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.merchant_fee_cents, p.refunded_cents, p.created_at,
             split_part(u.full_name, ' ', 1) || ' ' || left(split_part(u.full_name, ' ', 2), 1) || '.' AS customer,
             sl.name AS cashier
        FROM plans p JOIN users u ON u.id=p.user_id

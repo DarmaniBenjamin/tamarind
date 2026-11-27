@@ -12,6 +12,10 @@ import { getSettings, effectiveRate } from '../lib/settings.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+// Reference customers put on transfers so staff can match the money to them, e.g. TAM-0042.
+export const payReference = (userId) => `TAM-${String(userId).padStart(4, '0')}`;
 
 // ---- Login (phone + 4-digit passcode), with lockout after 5 wrong tries ----
 const attempts = new Map(); // phone -> { count, until }
@@ -37,6 +41,9 @@ r.post('/auth/login', wrap(async (req, res) => {
     return res.status(401).json({ error: 'Wrong phone number or passcode' });
   }
   attempts.delete(phone);
+  if (user.passcode_must_change && user.passcode_reset_expires && new Date(user.passcode_reset_expires) < new Date()) {
+    return res.status(401).json({ error: 'That temporary passcode has expired. Contact Tamarind for a new one.' });
+  }
   if (user.status === 'blocked') return res.status(403).json({ error: BLOCKED_MESSAGE, blocked: true });
   await tx((c) => audit(c, `user:${user.id}`, 'login', { ip: req.ip }));
   res.json({ token: sign(user.id), name: user.full_name.split(' ')[0] });
@@ -52,7 +59,7 @@ r.get('/plan-terms', wrap(async (_req, res) => {
 // Also whether sign-up asks for a texted code (admin Settings).
 r.get('/config', wrap(async (_req, res) => {
   const s = await getSettings();
-  res.json({ demo: process.env.DEMO_MODE !== 'false', phoneCodes: !!s.phoneCodes });
+  res.json({ demo: process.env.DEMO_MODE !== 'false', phoneCodes: !!s.phoneCodes, support: s.supportContact || '' });
 }));
 
 // Public: partner stores for the landing page (no login needed).
@@ -82,6 +89,9 @@ r.get('/me', wrap(async (req, res) => {
        FROM installments i JOIN plans p ON p.id=i.plan_id
       WHERE p.user_id=$1 AND i.status<>'paid'`, [req.userId]
   );
+  const { rows: [owed] } = await q(
+    `SELECT COALESCE(SUM(credit_cents) - SUM(debit_cents), 0)::int AS owed FROM ledger_entries WHERE account=$1`, [`payable:user:${req.userId}`]
+  );
   res.json({
     name: u.full_name,
     firstName: u.full_name.split(' ')[0],
@@ -95,6 +105,9 @@ r.get('/me', wrap(async (req, res) => {
     idVerified: verified,
     // False when the current Account Terms aren't signed yet (e.g. after the terms change).
     termsSigned: !!terms,
+    owedToYou: owed.owed, // refunds of payments already made, which Tamarind still has to pay back
+    // True after staff reset the passcode: the customer must choose a new one first.
+    mustChangePasscode: u.passcode_must_change,
     dueThisMonth: due.this_month,
     lateCount: due.late,
     employer: u.employer || u.employer_other,
@@ -218,7 +231,9 @@ r.get('/plans', wrap(async (req, res) => {
       WHERE p.user_id=$1 ORDER BY p.created_at DESC, p.id DESC`, [req.userId]
   );
   const { rows: inst } = await q(
-    `SELECT i.* FROM installments i JOIN plans p ON p.id=i.plan_id
+    `SELECT i.*, r.status AS report_status, r.note AS report_note
+       FROM installments i JOIN plans p ON p.id=i.plan_id
+       LEFT JOIN LATERAL (SELECT status, note FROM payment_reports pr WHERE pr.installment_id=i.id ORDER BY pr.id DESC LIMIT 1) r ON true
       WHERE p.user_id=$1 ORDER BY i.due_date, i.seq`, [req.userId]
   );
   res.json(plans.map((p) => {
@@ -230,6 +245,7 @@ r.get('/plans', wrap(async (req, res) => {
       color: p.color,
       amount: p.amount_cents,
       downPayment: p.down_payment_cents,
+      refunded: p.refunded_cents,                 // returned to the store
       autopay: p.autopay,
       status: p.status,
       termMonths: p.term_months,                  // null for Pay in 4
@@ -241,6 +257,8 @@ r.get('/plans', wrap(async (req, res) => {
       remaining: items.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
       installments: items.map((i) => ({
         id: i.id, seq: i.seq, dueDate: i.due_date, amount: i.amount_cents, status: i.status, paidAt: i.paid_at,
+        // The customer's latest "I've paid": pending (waiting for staff) or rejected (with the reason).
+        report: i.status !== 'paid' && i.report_status && i.report_status !== 'confirmed' ? { status: i.report_status, note: i.report_note } : null,
       })),
     };
   }));
@@ -326,7 +344,62 @@ r.post('/plans/:id/extend', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- Change passcode (also used after staff reset it) ----
+export const weakPasscode = (p) => /^(\d)\1{3}$/.test(p) || ['1234', '4321', '0123', '9876'].includes(p);
+
+r.post('/me/passcode', wrap(async (req, res) => {
+  const current = String(req.body.current || '');
+  const next = String(req.body.next || '');
+  if (!/^\d{4}$/.test(next)) throw fail(400, 'Choose a 4-digit passcode');
+  if (weakPasscode(next)) throw fail(400, 'That passcode is too easy to guess. Try another.');
+  if (next === current) throw fail(400, 'Choose a different passcode from the one you have now');
+  const { rows: [u] } = await q('SELECT passcode_hash FROM users WHERE id=$1', [req.userId]);
+  if (!(await bcrypt.compare(current, u.passcode_hash))) throw fail(400, 'Your current passcode is wrong');
+  const hash = await bcrypt.hash(next, 10);
+  await tx(async (c) => {
+    await c.query('UPDATE users SET passcode_hash=$2, passcode_must_change=false, passcode_reset_expires=NULL WHERE id=$1', [req.userId, hash]);
+    await audit(c, `user:${req.userId}`, 'passcode_changed', { userId: req.userId });
+  });
+  res.json({ ok: true });
+}));
+
+// ---- Paying ----
+// How to pay Tamarind (set in admin Settings), and the reference that matches a payment to this customer.
+r.get('/pay-info', wrap(async (req, res) => {
+  const s = await getSettings();
+  const { rows: [u] } = await q('SELECT salary_deduction FROM users WHERE id=$1', [req.userId]);
+  res.json({
+    bank: s.payBank || '', inPerson: s.payInPerson || '', reference: payReference(req.userId),
+    salaryDeduction: u.salary_deduction, demo: process.env.DEMO_MODE !== 'false',
+  });
+}));
+
+// The customer paid by bank transfer or in person: staff confirm it once the money is in.
+r.post('/installments/:id/report', wrap(async (req, res) => {
+  const method = ['bank_transfer', 'in_person', 'other'].includes(req.body.method) ? req.body.method : null;
+  if (!method) throw fail(400, 'Choose how you paid');
+  const reference = String(req.body.reference || '').trim().slice(0, 80) || null;
+  await tx(async (c) => {
+    const { rows: [i] } = await c.query(
+      `SELECT i.id, i.amount_cents, i.status FROM installments i JOIN plans p ON p.id=i.plan_id
+        WHERE i.id=$1 AND p.user_id=$2 FOR UPDATE OF i`, [Number(req.params.id), req.userId]
+    );
+    if (!i) throw fail(404, 'Payment not found');
+    if (i.status === 'paid') throw fail(400, 'This payment is already paid');
+    const { rows: [open] } = await c.query(`SELECT 1 FROM payment_reports WHERE installment_id=$1 AND status='pending'`, [i.id]);
+    if (open) throw fail(400, "You've already told us about this payment. We'll confirm it soon.");
+    await c.query(
+      `INSERT INTO payment_reports (user_id, installment_id, amount_cents, method, reference) VALUES ($1,$2,$3,$4,$5)`,
+      [req.userId, i.id, i.amount_cents, method, reference]
+    );
+    await audit(c, `user:${req.userId}`, 'payment_reported', { userId: req.userId, installmentId: i.id, amountCents: i.amount_cents, method });
+  });
+  res.json({ ok: true });
+}));
+
+// DEMO ONLY: pay instantly without any money moving. On a live server payments are confirmed by staff.
 r.post('/installments/:id/pay', wrap(async (req, res) => {
+  if (process.env.DEMO_MODE === 'false') throw fail(403, 'Tell us how you paid and we will confirm it.');
   const result = await tx((c) => payInstallment(c, { installmentId: Number(req.params.id), userId: req.userId }));
   res.json(result);
 }));

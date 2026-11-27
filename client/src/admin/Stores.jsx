@@ -69,7 +69,7 @@ export default function Stores() {
               </span>
               <span data-label="Sales">{m.sales ? <>{money(m.sales_cents)}<small className="muted"> · {m.sales}</small></> : <span className="muted">—</span>}</span>
               <span data-label="Fees earned">{m.fees_cents ? money(m.fees_cents) : <span className="muted">—</span>}</span>
-              <span data-label="You owe">{m.owed_cents ? <b>{money(m.owed_cents)}</b> : <span className="muted">—</span>}</span>
+              <span data-label="You owe">{m.owed_cents > 0 ? <b>{money(m.owed_cents)}</b> : m.owed_cents < 0 ? <span className="muted">They owe {money(-m.owed_cents)}</span> : <span className="muted">—</span>}</span>
               <span data-label="Logins">{m.logins ? m.logins : <span className="chip chip-violet">None</span>}</span>
               <span className="td-go"><Icon name="chevron" size={18} /></span>
             </Link>

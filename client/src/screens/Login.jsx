@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, session, useDemo } from '../api.js';
+import { api, session, useConfig } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
 
 const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
@@ -8,7 +8,9 @@ const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'],
 
 export default function Login() {
   const nav = useNavigate();
-  const demo = useDemo();
+  const config = useConfig();
+  const demo = !!config?.demo;
+  const [forgot, setForgot] = useState(false);
   const [phone, setPhone] = useState(session.phone || '');
   const [step, setStep] = useState(session.phone ? 'passcode' : 'phone');
   const [code, setCode] = useState('');
@@ -103,6 +105,14 @@ export default function Login() {
         <button className="link" onClick={() => { session.phone = null; setPhone(''); setCode(''); setStep('phone'); }}>
           Not you? Use another number
         </button>
+        <button className="link forgot-link" onClick={() => setForgot((f) => !f)}>Forgot your passcode?</button>
+        {forgot && (
+          <p className="forgot-note">
+            {config?.support
+              ? <>Contact Tamarind on <b>{config.support}</b>. We'll check it's you and give you a temporary passcode.</>
+              : "Contact Tamarind. We'll check it's you and give you a temporary passcode."}
+          </p>
+        )}
       </div>
       <div className="keypad">
         {KEYS.map(([k, sub]) => (

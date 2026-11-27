@@ -543,3 +543,38 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .email-code-row { display: flex; gap: 8px; align-items: center; }
 .email-code-row .input { flex: 1; min-width: 0; }
 .email-code-row .btn-pill { height: 52px; padding: 0 18px; border-radius: 14px; }
+
+/* Pay sheet: how to pay, then "I've paid" */
+.pay-flow { display: flex; flex-direction: column; gap: 14px; }
+.pay-head { display: flex; flex-direction: column; gap: 2px; }
+.pay-big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+.pay-note, .pay-status { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.45; }
+.pay-note { background: rgba(47, 212, 122, 0.1); color: #c6f5da; }
+.pay-note svg { color: var(--green); flex: none; margin-top: 2px; }
+.pay-status { background: rgba(108, 92, 245, 0.14); color: #dcd8ff; }
+.pay-status svg { color: var(--violet-2); flex: none; margin-top: 2px; }
+.pay-flow .alert { margin-top: 0; }
+.pay-ref { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); }
+.pay-ref small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.pay-ref b { font-size: 22px; }
+.pay-flow > .muted.small { margin-top: -6px; line-height: 1.45; }
+.pay-way { padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); }
+.pay-way-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.pay-way p { white-space: pre-line; color: #dcdaf0; font-size: 15px; line-height: 1.5; }
+.copy-btn { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: #fff; flex: none; }
+.pay-told { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pay-told h3 { font-size: 16px; }
+.pay-told .choice { flex-direction: row; align-items: center; justify-content: center; padding: 12px 8px; }
+.pay-told .error { margin: 0; min-height: 0; }
+.demo-pay { font-size: 13px; }
+
+/* Passcode: change form, forced change after a staff reset, forgotten passcode */
+.pin-input { letter-spacing: 0.6em; font-size: 20px; }
+.passcode-gate { position: fixed; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; }
+.passcode-gate-inner { width: 100%; max-width: 420px; padding: calc(env(safe-area-inset-top) + 28px) 22px 32px; display: flex; flex-direction: column; gap: 12px; }
+.passcode-gate-inner h1 { font-size: 26px; margin-top: 6px; }
+.passcode-gate-inner .row-icon.big-lock { width: 56px; height: 56px; border-radius: 18px; margin-top: 18px; }
+.passcode-form { margin-top: 6px; }
+.forgot-link { display: block; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.forgot-note { margin: 10px 0 0; max-width: 340px; font-size: 14px; line-height: 1.45; color: #dcd8ff; background: rgba(108, 92, 245, 0.14); padding: 10px 14px; border-radius: 12px; }
+.owed-row { margin-bottom: 12px; }

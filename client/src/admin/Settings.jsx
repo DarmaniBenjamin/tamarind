@@ -51,6 +51,9 @@ export default function Settings() {
         monthlyRatePct: Number(form.monthlyRatePct),
         merchantFeePct: Number(form.merchantFeePct),
         phoneCodes: form.phoneCodes,
+        payBank: form.payBank,
+        payInPerson: form.payInPerson,
+        supportContact: form.supportContact,
       } });
       await load();
       setToast('Settings saved');
@@ -118,6 +121,23 @@ export default function Settings() {
               </span>
             </label>
             <p className="muted small">On a EC$1,000 purchase you keep {money(Math.round(100000 * (Number(form.merchantFeePct) || 0) / 100))}.</p>
+          </div>
+        </section>
+
+        <section className="setting-card">
+          <div className="setting-detail flush">
+            <span className="setting-title"><b>How customers pay and reach you</b>
+              <small>Shown in the app when a customer taps Pay. They then tell you they've paid, and you confirm it in Collections once the money is in.</small></span>
+            <label className="field"><span className="field-label">Bank transfer details</span>
+              <textarea className="input" rows={3} maxLength={400} value={form.payBank} onChange={set('payBank')}
+                placeholder={'e.g. Republic Bank Grenada\nAccount name: Tamarind Ltd\nAccount number: 0000000'} /></label>
+            <label className="field"><span className="field-label">Pay in person (optional)</span>
+              <textarea className="input" rows={2} maxLength={400} value={form.payInPerson} onChange={set('payInPerson')}
+                placeholder="e.g. Our office, Lagoon Road, St. George's. Mon-Fri 9am-4pm" /></label>
+            <label className="field"><span className="field-label">Customer support phone or WhatsApp</span>
+              <input className="input" maxLength={80} value={form.supportContact} onChange={set('supportContact')} placeholder="e.g. 473 555 0100 (call or WhatsApp)" />
+              <span className="field-hint">Shown when a customer forgets their passcode.</span></label>
+            {!form.payBank.trim() && !form.payInPerson.trim() && <p className="setting-warn"><Icon name="lock" size={16} /> Customers can't pay until you add at least one way to pay.</p>}
           </div>
         </section>
 

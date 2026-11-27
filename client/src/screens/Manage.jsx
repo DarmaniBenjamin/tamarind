@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
-import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
+import { Avatar, Icon, Sheet, Skeleton, Toast } from '../ui.jsx';
 import { LockedScreen, VerifyBanner, isVerified, useMe } from './Locked.jsx';
 import ExtendPlan from './ExtendPlan.jsx';
+import PaySheet from './PaySheet.jsx';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const monthKey = (offset) => { const d = new Date(); d.setMonth(d.getMonth() + offset, 1); return d.toISOString().slice(0, 7); };
@@ -20,9 +21,9 @@ export default function Manage() {
   const [tab, setTab] = useState('active');
   const [range, setRange] = useState('month');
   const [open, setOpen] = useState(null);
-  const [busy, setBusy] = useState(0);
   const [toast, setToast] = useState('');
   const [extending, setExtending] = useState(false); // switching the open plan to monthly payments
+  const [paying, setPaying] = useState(null); // the payment being paid (opens the pay sheet)
 
   const load = () => api('/plans').then((list) => { setPlans(list); return list; }).catch(() => setPlans([]));
 
@@ -43,17 +44,14 @@ export default function Manage() {
   const total = upcoming.reduce((s, i) => s + i.amount, 0);
   const list = (plans || []).filter((p) => (tab === 'active' ? p.status !== 'completed' : p.status === 'completed'));
 
-  const pay = async (inst) => {
-    setBusy(inst.id);
-    try {
-      await api(`/installments/${inst.id}/pay`, { method: 'POST' });
-      setToast(`Paid ${money(inst.amount)} to ${inst.plan?.merchant || 'your plan'}`);
-      setTimeout(() => setToast(''), 2500);
-      await load();
-      setOpen((o) => (o ? null : o));
-    } catch (e) { setToast(e.message); setTimeout(() => setToast(''), 2500); }
-    setBusy(0);
+  const pay = (inst) => { setOpen(null); setExtending(false); setPaying(inst); };
+  const paid = async (msg) => {
+    setPaying(null);
+    setToast(msg);
+    setTimeout(() => setToast(''), 3000);
+    await load();
   };
+  const payLabel = (i) => (i.report?.status === 'pending' ? 'Checking' : `Pay ${money(i.amount)}`);
 
   useLive(() => { load(); }); // live updates
 
@@ -92,12 +90,11 @@ export default function Manage() {
                   <div className="row-main">
                     <b>{i.plan.merchant}</b>
                     <small className={i.status === 'late' ? 'red' : ''}>
-                      {i.status === 'late' ? `Overdue since ${shortDate(i.dueDate)}` : `AutoPay on ${shortDate(i.dueDate)}`}
+                      {i.status === 'late' ? `Overdue since ${shortDate(i.dueDate)}` : `Due ${shortDate(i.dueDate)}`}
+                      {i.report?.status === 'rejected' ? ' · payment not found' : ''}
                     </small>
                   </div>
-                  <button className="btn-pill" disabled={busy === i.id} onClick={() => pay(i)}>
-                    {busy === i.id ? <><Spinner /> Paying</> : `Pay ${money(i.amount)}`}
-                  </button>
+                  <button className={'btn-pill' + (i.report?.status === 'pending' ? ' ghost' : '')} onClick={() => pay(i)}>{payLabel(i)}</button>
                 </div>
               ))}
             </div>
@@ -114,7 +111,7 @@ export default function Manage() {
               <div className="row-main">
                 <b>{p.merchant}</b>
                 <small className={p.status === 'late' ? 'red' : ''}>
-                  {p.paidPayments} of {p.totalPayments}{p.termMonths ? ' · Monthly' : ''} · {p.status === 'late' ? 'Overdue' : `AutoPay ${p.autopay ? 'on' : 'off'}`}
+                  {p.paidPayments} of {p.totalPayments} paid{p.termMonths ? ' · Monthly' : ''}{p.status === 'late' ? ' · Overdue' : ''}
                 </small>
               </div>
               <div className="row-end">
@@ -144,6 +141,7 @@ export default function Manage() {
               <div><small>{open.termMonths ? 'Interest' : 'Started'}</small><b>{open.termMonths ? money(open.interest) : shortDate(open.createdAt)}</b></div>
             </div>
             {open.termMonths && <p className="plan-kind"><Icon name="clock" size={16} /> {open.termMonths} monthly payments · started {shortDate(open.createdAt)}</p>}
+            {open.refunded > 0 && <p className="plan-kind"><Icon name="check" size={16} /> {money(open.refunded)} refunded by {open.merchant}. Your payments were lowered.</p>}
             {open.canExtend && (
               <button className="extend-offer" onClick={() => setExtending(true)}>
                 <span className="status-icon"><Icon name="clock" size={20} /></span>
@@ -158,17 +156,20 @@ export default function Manage() {
                   <span />
                   <div>
                     <b>{open.termMonths ? `Payment ${i.seq} of ${open.termMonths}` : `Payment ${i.seq + 1}`}</b>
-                    <small>{i.status === 'paid' ? `Paid ${shortDate(i.paidAt)}` : i.status === 'late' ? `Overdue · was due ${shortDate(i.dueDate)}` : `Due ${shortDate(i.dueDate)}`}</small>
+                    <small>{i.status === 'paid' && i.amount === 0 ? 'Cancelled by a refund' : i.status === 'paid' ? `Paid ${shortDate(i.paidAt)}` : i.status === 'late' ? `Overdue · was due ${shortDate(i.dueDate)}` : `Due ${shortDate(i.dueDate)}`}</small>
                   </div>
                   {i.status === 'paid'
-                    ? <em>{money(i.amount)}</em>
-                    : <button className="btn-pill small" disabled={busy === i.id} onClick={() => pay({ ...i, plan: open })}>{busy === i.id ? <Spinner /> : `Pay ${money(i.amount)}`}</button>}
+                    ? <em>{i.amount === 0 ? '—' : money(i.amount)}</em>
+                    : <button className={'btn-pill small' + (i.report?.status === 'pending' ? ' ghost' : '')} onClick={() => pay({ ...i, plan: open })}>{payLabel(i)}</button>}
                 </li>
               ))}
             </ul>
-            <p className="muted small">Pay early anytime. Payments are taken automatically on the due date{open.autopay ? '' : ' when AutoPay is on'}.</p>
+            <p className="muted small">Pay before each due date, or early anytime. If you chose salary deduction, payments come out of your pay.</p>
           </div>
         )}
+      </Sheet>
+      <Sheet open={!!paying} onClose={() => setPaying(null)} title="Pay">
+        {paying && <PaySheet inst={paying} onDone={paid} />}
       </Sheet>
       <Toast msg={toast} />
     </>

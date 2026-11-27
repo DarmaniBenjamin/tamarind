@@ -43,6 +43,14 @@ export default function Overview() {
         <section>
           <h2 className="h2">Customers</h2>
           <div className="list-card">
+            {d.paymentsToCheck > 0 && (
+              <Link to="/admin/collections" className="row">
+                <span className="row-icon"><Icon name="wallet" /></span>
+                <div className="row-main"><b>Payments to confirm</b><small>Customers say they paid. Check the money arrived</small></div>
+                <b className="violet">{d.paymentsToCheck}</b>
+                <Icon name="chevron" size={18} />
+              </Link>
+            )}
             <Link to="/admin/customers?status=pending" className="row">
               <span className="row-icon"><Icon name="clock" /></span>
               <div className="row-main"><b>Waiting for approval</b><small>New applications to review</small></div>

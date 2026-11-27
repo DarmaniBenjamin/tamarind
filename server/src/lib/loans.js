@@ -125,6 +125,10 @@ export async function payInstallment(client, { installmentId, userId, source = '
   if (inst.status === 'paid') throw Object.assign(new Error('Already paid'), { status: 400 });
 
   await client.query(`UPDATE installments SET status='paid', paid_at=now() WHERE id=$1`, [inst.id]);
+  // A customer's "I've paid" for this payment is settled too, however the payment was recorded.
+  await client.query(
+    `UPDATE payment_reports SET status='confirmed', reviewed_at=now() WHERE installment_id=$1 AND status='pending'`, [inst.id]
+  );
   await post(client, [
     { account: 'cash', debit: inst.amount_cents },
     { account: `receivable:user:${inst.user_id}`, credit: inst.amount_cents },
@@ -172,4 +176,79 @@ export async function markLate(client) {
     await audit(client, 'system', 'payment_late_card_frozen', { planId: id, userId: p.user_id });
   }
   return planIds.length;
+}
+
+// Refund part or all of a purchase (a return). amountCents is the part of the purchase price refunded.
+//  - Our fee on that part goes back to the store, and any interest on it is cancelled.
+//  - The customer's unpaid payments go down, last ones first. Payments that reach EC$0 are closed.
+//  - If the customer already paid more than is left, Tamarind owes them the rest (payable:user:<id>).
+//  - The store owes us the refunded amount minus the fee given back; it comes off their next payout.
+export async function refundPlan(client, { planId, amountCents, reason = null, actor }) {
+  const fail = (m) => Object.assign(new Error(m), { status: 400 });
+  const { rows: [plan] } = await client.query(
+    `SELECT p.*, m.name AS merchant FROM plans p JOIN merchants m ON m.id=p.merchant_id WHERE p.id=$1 FOR UPDATE OF p`, [planId]
+  );
+  if (!plan) throw Object.assign(new Error('Purchase not found'), { status: 404 });
+  const left = plan.amount_cents - plan.refunded_cents;
+  if (!Number.isInteger(amountCents) || amountCents <= 0) throw fail('Enter the amount to refund');
+  if (amountCents > left) throw fail(`You can refund at most EC$${(left / 100).toFixed(2)} on this purchase`);
+
+  const share = (cents) => Math.round((cents * amountCents) / plan.amount_cents);
+  const feeBack = share(plan.merchant_fee_cents);
+  const interest = share(plan.interest_cents || 0);
+  let reduce = amountCents + interest; // comes off what the customer still owes
+
+  const { rows: open } = await client.query(
+    `SELECT id, amount_cents FROM installments WHERE plan_id=$1 AND status<>'paid' ORDER BY seq DESC FOR UPDATE`, [planId]
+  );
+  for (const i of open) {
+    if (reduce <= 0) break;
+    const cut = Math.min(reduce, i.amount_cents);
+    const rest = i.amount_cents - cut;
+    await client.query(
+      `UPDATE installments SET amount_cents=$2, status=CASE WHEN $2=0 THEN 'paid' ELSE status END,
+              paid_at=CASE WHEN $2=0 THEN now() ELSE paid_at END WHERE id=$1`, [i.id, rest]
+    );
+    if (rest === 0) {
+      await client.query(`UPDATE payment_reports SET status='confirmed', reviewed_at=now() WHERE installment_id=$1 AND status='pending'`, [i.id]);
+    }
+    reduce -= cut;
+  }
+  const owedToCustomer = reduce; // already paid by the customer: Tamarind gives it back
+  const lessDebt = amountCents + interest - owedToCustomer;
+
+  const ref = { refType: 'plan', refId: plan.id, memo: `Refund at ${plan.merchant}${reason ? ` (${reason})` : ''}` };
+  const lines = [
+    { account: `payable:merchant:${plan.merchant_id}`, debit: amountCents - feeBack },
+    { account: 'revenue:merchant_fees', debit: feeBack },
+    { account: 'revenue:interest', debit: interest },
+    { account: `receivable:user:${plan.user_id}`, credit: lessDebt },
+    { account: `payable:user:${plan.user_id}`, credit: owedToCustomer },
+  ].filter((l) => (l.debit || l.credit) > 0);
+  await post(client, lines, ref);
+
+  await client.query('UPDATE plans SET refunded_cents=refunded_cents+$2 WHERE id=$1', [plan.id, amountCents]);
+  const { rows: [r] } = await client.query(
+    `INSERT INTO refunds (plan_id, amount_cents, fee_back_cents, interest_cents, owed_to_customer_cents, reason, by_actor)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [plan.id, amountCents, feeBack, interest, owedToCustomer, reason, actor]
+  );
+
+  // Plan status, and unfreeze the card if nothing is overdue any more.
+  const { rows: [st] } = await client.query(
+    `SELECT COUNT(*) FILTER (WHERE status<>'paid')::int AS open, COUNT(*) FILTER (WHERE status='late')::int AS late
+       FROM installments WHERE plan_id=$1`, [plan.id]
+  );
+  await client.query('UPDATE plans SET status=$2 WHERE id=$1', [plan.id, st.open === 0 ? 'completed' : st.late > 0 ? 'late' : 'active']);
+  const { rows: [anyLate] } = await client.query(
+    `SELECT 1 FROM installments i JOIN plans p ON p.id=i.plan_id WHERE p.user_id=$1 AND i.status='late' LIMIT 1`, [plan.user_id]
+  );
+  if (!anyLate) {
+    await client.query(
+      `UPDATE cards SET status='active', frozen_reason=NULL WHERE user_id=$1 AND status='frozen' AND frozen_reason='late_payment'`, [plan.user_id]
+    );
+  }
+  await audit(client, actor, 'purchase_refunded', {
+    userId: plan.user_id, planId: plan.id, refundId: r.id, amountCents, owedToCustomerCents: owedToCustomer, merchant: plan.merchant,
+  });
+  return { refundId: r.id, amountCents, owedToCustomerCents: owedToCustomer, feeBackCents: feeBack };
 }

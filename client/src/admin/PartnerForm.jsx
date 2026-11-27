@@ -77,3 +77,26 @@ export function EmployerForm({ employer, onSave, busy, error }) {
     </form>
   );
 }
+
+// Refund part or all of a purchase (used by staff and by stores).
+export function RefundForm({ sale, maxCents, busy, error, onSubmit, note }) {
+  const [amount, setAmount] = useState((maxCents / 100).toFixed(2));
+  const [reason, setReason] = useState('');
+  const cents = Math.round(Number(amount) * 100) || 0;
+  return (
+    <form className="partner-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ amount, reason }); }}>
+      <p className="muted">{sale}. Up to <b>EC${(maxCents / 100).toFixed(2)}</b> can be refunded.</p>
+      <div className="field-row">
+        <Field label="Amount to refund (EC$)">
+          <input className="input" inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+        </Field>
+        <Field label="Reason (optional)">
+          <input className="input" value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Item returned" />
+        </Field>
+      </div>
+      {note && <p className="muted small">{note}</p>}
+      {error && <p className="error">{error}</p>}
+      <button className="btn-primary" disabled={busy || cents <= 0 || cents > maxCents}>{busy ? <Spinner /> : `Refund EC$${(cents / 100).toFixed(2)}`}</button>
+    </form>
+  );
+}

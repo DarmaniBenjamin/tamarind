@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { money, useDemo } from '../api.js';
-import { Icon, Skeleton, Spinner, Wordmark } from '../ui.jsx';
+import { Icon, Sheet, Skeleton, Spinner, Toast, Wordmark } from '../ui.jsx';
+import { RefundForm } from '../admin/PartnerForm.jsx';
 import { dateTime } from '../admin/adminApi.js';
 import './store.css';
 
@@ -91,6 +92,22 @@ export default function StorePortal() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const amountRef = useRef(null);
+  const [refunding, setRefunding] = useState(null); // sale being refunded (a return)
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [refundError, setRefundError] = useState('');
+  const [toast, setToast] = useState('');
+  const refund = async (f) => {
+    setRefundBusy(true);
+    setRefundError('');
+    try {
+      await storeApi(`/sales/${refunding.id}/refund`, { method: 'POST', body: f });
+      setRefunding(null);
+      setToast('Refund recorded. Tamarind lowers the customer\'s payments.');
+      setTimeout(() => setToast(''), 3500);
+      loadSummary();
+    } catch (err) { setRefundError(err.message); }
+    setRefundBusy(false);
+  };
 
   const loadSummary = () => storeApi('/summary').then(setSum).catch(() => {});
   useEffect(() => {
@@ -178,7 +195,9 @@ export default function StorePortal() {
                 <div className="admin-grid three">
                   <div className="kpi"><span className="kpi-label">Today</span><span className="kpi-value">{money(sum.today_cents)}</span><span className="kpi-note">{sum.today_count} sale{sum.today_count === 1 ? '' : 's'}</span></div>
                   <div className="kpi"><span className="kpi-label">This month</span><span className="kpi-value">{money(sum.month_cents)}</span><span className="kpi-note">All sales</span></div>
-                  <div className="kpi"><span className="kpi-label">Tamarind owes you</span><span className="kpi-value">{money(sum.owed_cents)}</span><span className="kpi-note">Not paid yet</span></div>
+                  {sum.owed_cents >= 0
+                    ? <div className="kpi"><span className="kpi-label">Tamarind owes you</span><span className="kpi-value">{money(sum.owed_cents)}</span><span className="kpi-note">Not paid yet</span></div>
+                    : <div className="kpi"><span className="kpi-label">You owe Tamarind</span><span className="kpi-value">{money(-sum.owed_cents)}</span><span className="kpi-note">From refunds. Taken off your next payment</span></div>}
                 </div>
                 <h2 className="h2">Recent sales</h2>
                 <div className="list-card">
@@ -186,7 +205,10 @@ export default function StorePortal() {
                   {sum.sales.map((s) => (
                     <div key={s.id} className="row">
                       <div className="row-main"><b>{money(s.amount_cents)} · {s.customer}</b>
-                        <small>{dateTime(s.created_at)}{s.cashier ? ` · ${s.cashier}` : ''} · you took {money(s.down_payment_cents)} · fee {money(s.merchant_fee_cents)}</small></div>
+                        <small>{dateTime(s.created_at)}{s.cashier ? ` · ${s.cashier}` : ''} · you took {money(s.down_payment_cents)} · fee {money(s.merchant_fee_cents)}{s.refunded_cents ? ` · ${money(s.refunded_cents)} refunded` : ''}</small></div>
+                      {s.refunded_cents < s.amount_cents && (
+                        <button className="btn-pill small ghost" onClick={() => { setRefundError(''); setRefunding(s); }}>Refund</button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -205,6 +227,12 @@ export default function StorePortal() {
           </section>
         </div>
       </main>
+      <Sheet open={!!refunding} onClose={() => setRefunding(null)} title="Refund a sale">
+        {refunding && <RefundForm sale={`${money(refunding.amount_cents)} sale to ${refunding.customer}`} maxCents={refunding.amount_cents - refunding.refunded_cents}
+          busy={refundBusy} error={refundError} onSubmit={refund}
+          note="Don't give the customer cash back. Tamarind lowers their payments, and refunds anything they already paid. The refund, minus the fee, comes off what Tamarind pays you." />}
+      </Sheet>
+      <Toast msg={toast} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto';
 import { q, tx } from '../db.js';
 import { sign } from '../auth.js';
 import { audit } from '../lib/ledger.js';
-import { normalizePhone } from './api.js';
+import { normalizePhone, weakPasscode } from './api.js';
 import { sendEmail, sendSms } from '../lib/notify.js';
 import { getSettings } from '../lib/settings.js';
 import { ACCOUNT_TERMS, ACCOUNT_HASH, checkSignature, recordSignature } from '../lib/agreement.js';
@@ -128,7 +128,7 @@ r.post('/signup', wrap(async (req, res) => {
   if (!Number.isFinite(income) || income < 50000 || income > 10_000_000) throw fail(400, 'Enter your monthly income (at least EC$500)');
   const salaryDeduction = !!b.salaryDeduction && !!employerId; // only possible with a partner employer
   if (!/^\d{4}$/.test(String(b.passcode || ''))) throw fail(400, 'Choose a 4-digit passcode');
-  if (/^(\d)\1{3}$/.test(b.passcode) || ['1234', '4321', '0123'].includes(b.passcode)) throw fail(400, 'Choose a harder passcode');
+  if (weakPasscode(String(b.passcode))) throw fail(400, 'Choose a harder passcode');
   const fullName = `${first} ${last}`;
   checkSignature('account', b.terms, fullName);
 

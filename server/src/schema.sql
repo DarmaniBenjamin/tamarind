@@ -273,3 +273,45 @@ CREATE TRIGGER payouts_no_change BEFORE UPDATE OR DELETE ON store_payouts
 -- Text reminders already sent, so nobody gets the same one twice.
 ALTER TABLE installments ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
 ALTER TABLE installments ADD COLUMN IF NOT EXISTS late_notice_sent_at TIMESTAMPTZ;
+
+-- Customer says "I've paid" (bank transfer or in person). Staff check the money arrived, then
+-- confirm it (the payment is marked paid) or reject it with a note the customer sees.
+CREATE TABLE IF NOT EXISTS payment_reports (
+  id              SERIAL PRIMARY KEY,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  installment_id  INTEGER NOT NULL REFERENCES installments(id),
+  amount_cents    INTEGER NOT NULL,
+  method          TEXT NOT NULL CHECK (method IN ('bank_transfer','in_person','other')),
+  reference       TEXT,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','rejected')),
+  note            TEXT,
+  reviewed_by     INTEGER REFERENCES admins(id),
+  reviewed_at     TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON payment_reports(status);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending_report ON payment_reports(installment_id) WHERE status = 'pending';
+
+-- Passcode reset by staff: the customer logs in with a temporary passcode (valid 24 hours)
+-- and must choose a new one before using the app.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS passcode_must_change BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS passcode_reset_expires TIMESTAMPTZ;
+
+-- Returns: part or all of a purchase refunded by the store (or by staff).
+-- The refund comes off the customer's unpaid payments, last ones first. If they already paid more
+-- than is left, Tamarind owes them the difference (ledger account payable:user:<id>) until staff pay it back.
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS refunded_cents INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS refunds (
+  id              SERIAL PRIMARY KEY,
+  plan_id         INTEGER NOT NULL REFERENCES plans(id),
+  amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+  fee_back_cents  INTEGER NOT NULL DEFAULT 0,   -- part of our fee given back to the store
+  interest_cents  INTEGER NOT NULL DEFAULT 0,   -- interest cancelled along with it
+  owed_to_customer_cents INTEGER NOT NULL DEFAULT 0,
+  reason          TEXT,
+  by_actor        TEXT NOT NULL,                -- 'store:<loginId>' or 'admin:<id>'
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DROP TRIGGER IF EXISTS refunds_no_change ON refunds;
+CREATE TRIGGER refunds_no_change BEFORE UPDATE OR DELETE ON refunds
+  FOR EACH ROW EXECUTE FUNCTION block_changes();

@@ -3,13 +3,15 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { q, tx } from '../db.js';
 import { signAdmin, requireAdmin } from '../auth.js';
-import { payInstallment } from '../lib/loans.js';
-import { audit } from '../lib/ledger.js';
+import { payInstallment, refundPlan } from '../lib/loans.js';
+import { audit, post } from '../lib/ledger.js';
 import { filePath, removeFile } from '../lib/documents.js';
 import { DOCS, signedText } from '../lib/agreement.js';
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
 import { LIMITS, getSettings } from '../lib/settings.js';
 import partners from './partners.js';
+import { randomInt } from 'node:crypto';
+import { weakPasscode } from './api.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -83,7 +85,9 @@ r.get('/overview', wrap(async (_req, res) => {
       WHERE a.action NOT IN ('login', 'admin_login', 'store_login', 'id_photo_viewed', 'agreement_viewed', 'payroll_list_downloaded')
       ORDER BY a.id DESC LIMIT 12`
   );
+  const { rows: [pr] } = await q(`SELECT COUNT(*)::int AS n FROM payment_reports WHERE status='pending'`);
   res.json({
+    paymentsToCheck: pr.n,
     customers: c,
     outstanding: m.outstanding,
     overdue: m.overdue,
@@ -136,7 +140,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
     'SELECT id, RIGHT(number,4) AS last4, status, frozen_reason FROM cards WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [id]
   );
   const { rows: plans } = await q(
-    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.status, p.created_at, p.term_months, p.interest_cents, p.plan_agreement_id, m.name AS merchant, m.color
+    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.status, p.created_at, p.term_months, p.interest_cents, p.plan_agreement_id, p.refunded_cents, m.name AS merchant, m.color
        FROM plans p JOIN merchants m ON m.id=p.merchant_id WHERE p.user_id=$1 ORDER BY p.id DESC`, [id]
   );
   const { rows: inst } = await q(
@@ -156,8 +160,13 @@ r.get('/customers/:id', wrap(async (req, res) => {
        FROM customer_notes n LEFT JOIN admins a ON a.id=n.admin_id
       WHERE n.user_id=$1 ORDER BY n.id DESC`, [id]
   );
+  // Money Tamarind owes this customer (refunds of payments they had already made).
+  const { rows: [due] } = await q(
+    `SELECT COALESCE(SUM(credit_cents) - SUM(debit_cents), 0)::int AS owed FROM ledger_entries WHERE account=$1`, [`payable:user:${id}`]
+  );
   res.json({
     ...u,
+    owed_to_customer: due.owed,
     card: card || null,
     owed: inst.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
     plans: plans.map((p) => ({ ...p, installments: inst.filter((i) => i.plan_id === p.id) })),
@@ -295,6 +304,9 @@ r.put('/settings', wrap(async (req, res) => {
       if (!Number.isFinite(v) || v < min || v > max) throw fail(400, `${label} must be between ${min}% and ${max}%`);
       next[key] = v;
     }
+  }
+  for (const key of ['payBank', 'payInPerson', 'supportContact']) {
+    if (key in b) next[key] = String(b[key] ?? '').trim().slice(0, 400);
   }
   if (!Object.keys(next).length) throw fail(400, 'Nothing to save');
   await tx(async (c) => {
@@ -443,6 +455,95 @@ r.get('/collections', wrap(async (_req, res) => {
       ORDER BY i.due_date, i.id`
   );
   res.json(rows);
+}));
+
+// ---- Returns: refund part or all of a purchase, and pay back money owed to a customer ----
+r.post('/plans/:id/refund', wrap(async (req, res) => {
+  const amountCents = Math.round(Number(req.body.amount) * 100);
+  const reason = String(req.body.reason || '').trim().slice(0, 120) || null;
+  res.json(await tx((c) => refundPlan(c, { planId: Number(req.params.id), amountCents, reason, actor: actor(req) })));
+}));
+
+r.post('/customers/:id/pay-back', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const method = ['bank_transfer', 'cash', 'cheque'].includes(req.body.method) ? req.body.method : null;
+  if (!method) throw fail(400, 'Choose how you paid the customer back');
+  const reference = String(req.body.reference || '').trim().slice(0, 80) || null;
+  await tx(async (c) => {
+    await c.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [id]);
+    const { rows: [b] } = await c.query(
+      `SELECT COALESCE(SUM(credit_cents) - SUM(debit_cents), 0)::int AS owed FROM ledger_entries WHERE account=$1`, [`payable:user:${id}`]
+    );
+    if (b.owed <= 0) throw fail(400, 'You do not owe this customer anything');
+    await post(c, [
+      { account: `payable:user:${id}`, debit: b.owed },
+      { account: 'cash', credit: b.owed },
+    ], { refType: 'user', refId: id, memo: `Refund paid back to customer (${method}${reference ? ` ${reference}` : ''})` });
+    await audit(c, actor(req), 'customer_paid_back', { userId: id, amountCents: b.owed, method });
+  });
+  res.json({ ok: true });
+}));
+
+// ---- Forgotten passcode: set a temporary one (valid 24 hours) to read to the customer ----
+r.post('/customers/:id/reset-passcode', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  let temp;
+  do { temp = String(randomInt(0, 10000)).padStart(4, '0'); } while (weakPasscode(temp));
+  const hash = await bcrypt.hash(temp, 10);
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!u) throw fail(404, 'Customer not found');
+    await c.query(
+      `UPDATE users SET passcode_hash=$2, passcode_must_change=true, passcode_reset_expires=now() + interval '24 hours' WHERE id=$1`, [id, hash]
+    );
+    await audit(c, actor(req), 'passcode_reset', { userId: id });
+  });
+  res.json({ passcode: temp });
+}));
+
+// ---- "I've paid" reports from customers: check the money arrived, then confirm or reject ----
+r.get('/payment-reports', wrap(async (_req, res) => {
+  const { rows } = await q(
+    `SELECT r.id, r.user_id, r.installment_id, r.amount_cents, r.method, r.reference, r.status, r.note, r.created_at, r.reviewed_at,
+            u.full_name, u.phone, m.name AS merchant, i.due_date, i.status AS installment_status, a.name AS reviewer
+       FROM payment_reports r
+       JOIN users u ON u.id=r.user_id
+       JOIN installments i ON i.id=r.installment_id
+       JOIN plans p ON p.id=i.plan_id
+       JOIN merchants m ON m.id=p.merchant_id
+       LEFT JOIN admins a ON a.id=r.reviewed_by
+      WHERE r.status='pending' OR r.reviewed_at > now() - interval '14 days'
+      ORDER BY (r.status='pending') DESC, r.created_at DESC LIMIT 100`
+  );
+  res.json(rows.map((r) => ({ ...r, pay_reference: `TAM-${String(r.user_id).padStart(4, '0')}` })));
+}));
+
+r.post('/payment-reports/:id/confirm', wrap(async (req, res) => {
+  await tx(async (c) => {
+    const { rows: [rep] } = await c.query('SELECT * FROM payment_reports WHERE id=$1 FOR UPDATE', [Number(req.params.id)]);
+    if (!rep) throw fail(404, 'Not found');
+    if (rep.status !== 'pending') throw fail(400, 'This was already dealt with');
+    const { rows: [i] } = await c.query('SELECT status FROM installments WHERE id=$1', [rep.installment_id]);
+    if (i.status !== 'paid') {
+      await payInstallment(c, { installmentId: rep.installment_id, source: `${actor(req)}:${rep.method}` });
+    }
+    await c.query(`UPDATE payment_reports SET status='confirmed', reviewed_by=$2, reviewed_at=now() WHERE id=$1`, [rep.id, req.adminId]);
+    await audit(c, actor(req), 'payment_confirmed', { userId: rep.user_id, installmentId: rep.installment_id, amountCents: rep.amount_cents });
+  });
+  res.json({ ok: true });
+}));
+
+r.post('/payment-reports/:id/reject', wrap(async (req, res) => {
+  const note = String(req.body.note || '').trim().slice(0, 200);
+  if (note.length < 3) throw fail(400, 'Tell the customer why, e.g. "No transfer with this reference has arrived"');
+  await tx(async (c) => {
+    const { rows: [rep] } = await c.query('SELECT * FROM payment_reports WHERE id=$1 FOR UPDATE', [Number(req.params.id)]);
+    if (!rep) throw fail(404, 'Not found');
+    if (rep.status !== 'pending') throw fail(400, 'This was already dealt with');
+    await c.query(`UPDATE payment_reports SET status='rejected', note=$2, reviewed_by=$3, reviewed_at=now() WHERE id=$1`, [rep.id, note, req.adminId]);
+    await audit(c, actor(req), 'payment_rejected', { userId: rep.user_id, installmentId: rep.installment_id, note });
+  });
+  res.json({ ok: true });
 }));
 
 // Record a payment taken outside the app (cash at the office, salary deduction, bank transfer).

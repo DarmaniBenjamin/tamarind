@@ -4,6 +4,7 @@ import { useLive } from '../live.js';
 import { api, money, session, useDemo } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Toast, TopBar } from '../ui.jsx';
 import { SignedDocView, downloadPdf } from './SignDoc.jsx';
+import { PasscodeForm } from './Passcode.jsx';
 
 export default function Account() {
   const nav = useNavigate();
@@ -14,6 +15,7 @@ export default function Account() {
   const [docs, setDocs] = useState([]); // signed agreements
   const [open, setOpen] = useState(null); // signed agreement being viewed
   const [downloading, setDownloading] = useState(false);
+  const [changing, setChanging] = useState(false); // change passcode sheet
   useEffect(() => { api('/me').then(setMe).catch(() => {}); api('/me/agreements').then(setDocs).catch(() => {}); }, []);
 
   const view = async (a) => {
@@ -52,6 +54,12 @@ export default function Account() {
           </div>
         )}
 
+        {me?.owedToYou > 0 && (
+          <div className="list-card row owed-row">
+            <span className="row-icon"><Icon name="check" /></span>
+            <div className="row-main"><b>Tamarind owes you {money(me.owedToYou)}</b><small>From a refund. We'll pay it back to you. Contact us if you haven't heard from us.</small></div>
+          </div>
+        )}
         {me && me.limit === null && (
           <Link to="/verify" className="list-card row verify-row">
             <span className="row-icon"><Icon name="lock" /></span>
@@ -104,9 +112,21 @@ export default function Account() {
         </div>
         </>)}
 
+        <h2 className={'h2' + (demo ? '' : ' first-desktop')}>Security</h2>
+        <div className="list-card">
+          <button className="row" onClick={() => setChanging(true)}>
+            <span className="row-icon"><Icon name="lock" /></span>
+            <div className="row-main"><b>Change passcode</b><small>The 4 digits you log in with</small></div>
+            <Icon name="chevron" size={18} />
+          </button>
+        </div>
+
         <button className="btn-ghost" onClick={logout}>Log out</button>
         </section>
       </div>
+      <Sheet open={changing} onClose={() => setChanging(false)} title="Change passcode">
+        {changing && <PasscodeForm onDone={() => { setChanging(false); setToast('Passcode changed'); setTimeout(() => setToast(''), 2500); }} />}
+      </Sheet>
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.doc?.title || 'Agreement'}>
         {open && <SignedDocView data={open} downloading={downloading} onDownload={() => download(open.id)} />}
       </Sheet>

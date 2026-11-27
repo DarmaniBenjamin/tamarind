@@ -5,6 +5,7 @@ import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { adminApi, adminSession, dateTime, statusChip } from './adminApi.js';
 import { useLive } from '../live.js';
 import { SignedDocView, downloadPdf } from '../screens/SignDoc.jsx';
+import { RefundForm } from './PartnerForm.jsx';
 
 const ID_LABELS = { national_id: 'National ID', passport: 'Passport', drivers_licence: "Driver's licence" };
 
@@ -41,6 +42,11 @@ export default function Customer() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState('');
+  const [tempPasscode, setTempPasscode] = useState(''); // shown once after a passcode reset
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [refunding, setRefunding] = useState(null); // plan being refunded (a return)
+  const [refundError, setRefundError] = useState('');
+  const [payBack, setPayBack] = useState(false);
   const [paying, setPaying] = useState(null); // installment being recorded
   const [viewing, setViewing] = useState(null); // ID photo open full size
   const [reason, setReason] = useState('');
@@ -256,6 +262,19 @@ export default function Customer() {
             </>
           )}
 
+          {!closed && !blocked && (
+            <>
+              <h2 className="h2">Login</h2>
+              <div className="list-card">
+                <button className="row" onClick={() => setConfirmReset(true)}>
+                  <span className="row-icon"><Icon name="lock" /></span>
+                  <div className="row-main"><b>Reset passcode</b><small>For a customer who forgot theirs. Check it's really them first</small></div>
+                  <Icon name="chevron" size={18} />
+                </button>
+              </div>
+            </>
+          )}
+
           <h2 className="h2">Revoke access</h2>
           <div className="danger-zone">
             {blocked ? (
@@ -317,6 +336,12 @@ export default function Customer() {
         </section>
 
         <section>
+          {c.owed_to_customer > 0 && (
+            <div className="alert owe-alert"><Icon name="wallet" size={18} />
+              <span><b>You owe {c.full_name.split(' ')[0]} {money(c.owed_to_customer)}</b> from a refund of payments they had already made.</span>
+              <button className="btn-pill small" onClick={() => setPayBack(true)}>Paid back</button>
+            </div>
+          )}
           <h2 className="h2 first-desktop">Plans</h2>
           <div className="list-card">
             {!c.plans.length && <p className="muted center">No purchases yet.</p>}
@@ -324,16 +349,19 @@ export default function Customer() {
               <div key={p.id} className="plan-block">
                 <div className="row">
                   <Avatar name={p.merchant} color={p.color} />
-                  <div className="row-main"><b>{p.merchant}</b><small>{shortDate(p.created_at)} · {money(p.amount_cents)}{p.term_months ? ` · ${p.term_months} months · ${money(p.interest_cents)} interest` : ' · Pay in 4'}</small></div>
+                  <div className="row-main"><b>{p.merchant}</b><small>{shortDate(p.created_at)} · {money(p.amount_cents)}{p.term_months ? ` · ${p.term_months} months · ${money(p.interest_cents)} interest` : ' · Pay in 4'}{p.refunded_cents ? ` · ${money(p.refunded_cents)} refunded` : ''}</small></div>
                   <span className={'chip ' + (p.status === 'late' ? 'chip-red' : p.status === 'completed' ? 'chip-green' : 'chip-violet')}>{p.status}</span>
+                  {p.refunded_cents < p.amount_cents && (
+                    <button className="btn-pill small ghost" onClick={() => { setRefundError(''); setRefunding(p); }}>Refund</button>
+                  )}
                 </div>
                 {p.installments.map((i) => (
                   <div key={i.id} className="inst-row">
                     <span>{p.term_months ? `Month ${i.seq} of ${p.term_months}` : `Payment ${i.seq + 1}`}</span>
                     <span className={i.status === 'late' ? 'red' : 'muted'}>
-                      {i.status === 'paid' ? `Paid ${shortDate(i.paid_at)}` : `${i.status === 'late' ? 'Overdue · ' : 'Due '}${shortDate(i.due_date)}`}
+                      {i.status === 'paid' && i.amount_cents === 0 ? 'Cancelled by refund' : i.status === 'paid' ? `Paid ${shortDate(i.paid_at)}` : `${i.status === 'late' ? 'Overdue · ' : 'Due '}${shortDate(i.due_date)}`}
                     </span>
-                    <b>{money(i.amount_cents)}</b>
+                    <b>{i.status === 'paid' && i.amount_cents === 0 ? 'Refunded' : money(i.amount_cents)}</b>
                     {i.status !== 'paid'
                       ? <button className="btn-pill small" onClick={() => setPaying({ ...i, merchant: p.merchant })}>Record</button>
                       : <span className="inst-done"><Icon name="check" size={16} /></span>}
@@ -392,6 +420,57 @@ export default function Customer() {
             </div>
           </div>
         )}
+      </Sheet>
+      <Sheet open={!!refunding} onClose={() => setRefunding(null)} title="Refund a purchase">
+        {refunding && <RefundForm sale={`${refunding.merchant}, ${money(refunding.amount_cents)} on ${shortDate(refunding.created_at)}`}
+          maxCents={refunding.amount_cents - refunding.refunded_cents} busy={busy === 'refund'} error={refundError}
+          note="The refund comes off the customer's unpaid payments, last ones first. If they've already paid more than is left, you'll owe them the difference. The store pays back the refund, minus the fee, from its next payout."
+          onSubmit={async (f) => {
+            setBusy('refund');
+            setRefundError('');
+            try {
+              const r = await adminApi(`/plans/${refunding.id}/refund`, { method: 'POST', body: f });
+              setRefunding(null);
+              flash(r.owedToCustomerCents ? `Refunded. You now owe the customer ${money(r.owedToCustomerCents)}` : 'Refunded');
+              await load();
+            } catch (e) { setRefundError(e.message); }
+            setBusy('');
+          }} />}
+      </Sheet>
+      <Sheet open={payBack} onClose={() => setPayBack(false)} title="Paid the customer back">
+        {payBack && (
+          <div className="pay-sheet">
+            <p className="pay-amount">{money(c.owed_to_customer)}</p>
+            <p className="muted small">How did you give {c.full_name.split(' ')[0]} the money?</p>
+            <div className="list-card">
+              {[['cash', 'Cash'], ['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque']].map(([m, label]) => (
+                <button key={m} className="row" disabled={!!busy} onClick={() => run('payback', () =>
+                  adminApi(`/customers/${id}/pay-back`, { method: 'POST', body: { method: m } }).then(() => setPayBack(false)), 'Recorded')}>
+                  <div className="row-main"><b>{label}</b></div>
+                  {busy === 'payback' ? <Spinner /> : <Icon name="chevron" size={18} />}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </Sheet>
+      <Sheet open={confirmReset} onClose={() => { setConfirmReset(false); setTempPasscode(''); }} title="Reset passcode">
+        {confirmReset && (tempPasscode ? (
+          <div className="partner-form">
+            <p className="muted">Read this temporary passcode to {c.full_name.split(' ')[0]}. It works for 24 hours, and they'll be asked to choose a new one when they log in.</p>
+            <p className="temp-passcode mono">{tempPasscode}</p>
+            <button className="btn-primary" onClick={() => { setConfirmReset(false); setTempPasscode(''); }}>Done</button>
+          </div>
+        ) : (
+          <div className="partner-form">
+            <p className="muted">Only do this after checking you're speaking to {c.full_name} (for example, ask their date of birth and ID number). Their current passcode stops working straight away.</p>
+            <button className="btn-primary" disabled={busy === 'reset'} onClick={async () => {
+              setBusy('reset');
+              try { const r = await adminApi(`/customers/${id}/reset-passcode`, { method: 'POST' }); setTempPasscode(r.passcode); } catch (e) { flash(e.message); }
+              setBusy('');
+            }}>{busy === 'reset' ? <Spinner /> : 'Reset passcode'}</button>
+          </div>
+        ))}
       </Sheet>
       <Toast msg={toast} />
     </>

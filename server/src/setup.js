@@ -18,7 +18,7 @@ const reset = process.argv.includes('--reset');
 const empty = process.argv.includes('--empty') || process.env.DEMO_MODE === 'false';
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS store_payouts, authorizations, store_logins, installments, plans, cards, customer_notes, id_documents, agreements, users,
+  await pool.query(`DROP TABLE IF EXISTS refunds, payment_reports, store_payouts, authorizations, store_logins, installments, plans, cards, customer_notes, id_documents, agreements, users,
     merchants, employers, ledger_entries, audit_log, admins, settings CASCADE`);
   console.log('Dropped all tables');
 }
