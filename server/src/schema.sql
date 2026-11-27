@@ -1,0 +1,118 @@
+-- Tamarind BNPL demo schema. All money is stored in cents (EC$).
+
+CREATE TABLE IF NOT EXISTS employers (
+  id            SERIAL PRIMARY KEY,
+  name          TEXT NOT NULL,
+  pay_cycle     TEXT NOT NULL DEFAULT 'biweekly'
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id                 SERIAL PRIMARY KEY,
+  full_name          TEXT NOT NULL,
+  phone              TEXT NOT NULL UNIQUE,
+  email              TEXT,
+  passcode_hash      TEXT NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'pending'
+                     CHECK (status IN ('pending','approved','frozen','closed')),
+  credit_limit_cents INTEGER NOT NULL DEFAULT 0,
+  employer_id        INTEGER REFERENCES employers(id),
+  salary_deduction   BOOLEAN NOT NULL DEFAULT false,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS merchants (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  category    TEXT NOT NULL,
+  offer       TEXT NOT NULL,
+  color       TEXT NOT NULL DEFAULT '#6C5CF5'
+);
+
+CREATE TABLE IF NOT EXISTS cards (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  number      TEXT NOT NULL UNIQUE,      -- demo only: a real issuer holds the PAN
+  expiry      TEXT NOT NULL,
+  cvv         TEXT NOT NULL,             -- demo only
+  status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','frozen')),
+  frozen_reason TEXT,                    -- 'user' or 'late_payment'
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS plans (
+  id                 SERIAL PRIMARY KEY,
+  user_id            INTEGER NOT NULL REFERENCES users(id),
+  merchant_id        INTEGER NOT NULL REFERENCES merchants(id),
+  amount_cents       INTEGER NOT NULL,
+  down_payment_cents INTEGER NOT NULL,
+  installments       INTEGER NOT NULL,
+  merchant_fee_cents INTEGER NOT NULL,
+  autopay            BOOLEAN NOT NULL DEFAULT true,
+  status             TEXT NOT NULL DEFAULT 'active'
+                     CHECK (status IN ('active','completed','late','defaulted')),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS installments (
+  id           SERIAL PRIMARY KEY,
+  plan_id      INTEGER NOT NULL REFERENCES plans(id),
+  seq          INTEGER NOT NULL,
+  due_date     DATE NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'due' CHECK (status IN ('due','paid','late')),
+  paid_at      TIMESTAMPTZ,
+  UNIQUE (plan_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS authorizations (
+  id             SERIAL PRIMARY KEY,
+  card_id        INTEGER REFERENCES cards(id),
+  user_id        INTEGER REFERENCES users(id),
+  merchant_id    INTEGER REFERENCES merchants(id),
+  amount_cents   INTEGER NOT NULL,
+  approved       BOOLEAN NOT NULL,
+  decline_reason TEXT,
+  plan_id        INTEGER REFERENCES plans(id),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Double-entry ledger. Every movement of money is two or more rows that balance.
+CREATE TABLE IF NOT EXISTS ledger_entries (
+  id           BIGSERIAL PRIMARY KEY,
+  txn_id       UUID NOT NULL,
+  account      TEXT NOT NULL,   -- e.g. 'receivable:user:3', 'payable:merchant:2', 'cash', 'revenue:fees'
+  debit_cents  INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+  credit_cents INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+  ref_type     TEXT,
+  ref_id       INTEGER,
+  memo         TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          BIGSERIAL PRIMARY KEY,
+  actor       TEXT NOT NULL,
+  action      TEXT NOT NULL,
+  details     JSONB,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The ledger and audit log can only be added to, never changed or deleted.
+CREATE OR REPLACE FUNCTION block_changes() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS ledger_no_change ON ledger_entries;
+CREATE TRIGGER ledger_no_change BEFORE UPDATE OR DELETE ON ledger_entries
+  FOR EACH ROW EXECUTE FUNCTION block_changes();
+
+DROP TRIGGER IF EXISTS audit_no_change ON audit_log;
+CREATE TRIGGER audit_no_change BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION block_changes();
+
+CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
+CREATE INDEX IF NOT EXISTS idx_plans_user ON plans(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_user ON authorizations(user_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger_entries(account);

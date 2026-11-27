@@ -1,0 +1,35 @@
+import 'dotenv/config';
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import api from './routes/api.js';
+import sim from './routes/sim.js';
+import { tx } from './db.js';
+import { markLate } from './lib/loans.js';
+
+const app = express();
+app.use(express.json({ limit: '100kb' }));
+
+app.use('/api/sim', sim);
+app.use('/api', api);
+
+// Serve the built React app (client/dist) in production.
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+app.use((err, _req, res, _next) => {
+  if (!err.status) console.error(err);
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong' });
+});
+
+// Check for missed payments at start-up and every hour.
+const daily = () => tx(markLate).then((n) => n && console.log(`Marked ${n} plan(s) late`)).catch(console.error);
+daily();
+setInterval(daily, 60 * 60 * 1000);
+
+const port = Number(process.env.PORT || 4000);
+app.listen(port, () => console.log(`Tamarind API on http://localhost:${port}`));
