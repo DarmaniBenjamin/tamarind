@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { q } from './db.js';
 
 const secret = () => {
   if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not set in .env');
@@ -10,15 +11,26 @@ export const signAdmin = (adminId) => jwt.sign({ sub: adminId, role: 'admin' }, 
 
 const readToken = (req) => jwt.verify((req.headers.authorization || '').replace(/^Bearer /, ''), secret());
 
+export const BLOCKED_MESSAGE = 'This account has been blocked. Contact Tamarind if you think this is a mistake.';
+
 // Customer routes. An admin token is refused here so the two can never be mixed up.
-export function requireUser(req, res, next) {
+// The account is checked on every request, so blocking or deleting it takes effect at once.
+export async function requireUser(req, res, next) {
+  let t;
   try {
-    const t = readToken(req);
+    t = readToken(req);
     if (t.role === 'admin') throw new Error('admin token');
+  } catch {
+    return res.status(401).json({ error: 'Please log in again' });
+  }
+  try {
+    const { rows: [u] } = await q('SELECT status FROM users WHERE id=$1', [t.sub]);
+    if (!u) return res.status(401).json({ error: 'Please log in again' });
+    if (u.status === 'blocked') return res.status(403).json({ error: BLOCKED_MESSAGE, blocked: true });
     req.userId = t.sub;
     next();
-  } catch {
-    res.status(401).json({ error: 'Please log in again' });
+  } catch (e) {
+    next(e);
   }
 }
 

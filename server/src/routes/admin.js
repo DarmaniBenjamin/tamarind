@@ -5,7 +5,7 @@ import { q, tx } from '../db.js';
 import { signAdmin, requireAdmin } from '../auth.js';
 import { payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
-import { filePath } from '../lib/documents.js';
+import { filePath, removeFile } from '../lib/documents.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -47,7 +47,9 @@ r.get('/overview', wrap(async (_req, res) => {
     `SELECT COUNT(*)::int AS total,
             COUNT(*) FILTER (WHERE status='pending')::int AS pending,
             COUNT(*) FILTER (WHERE status='approved')::int AS approved,
-            COUNT(*) FILTER (WHERE status='frozen')::int AS frozen
+            COUNT(*) FILTER (WHERE status='frozen')::int AS frozen,
+            COUNT(*) FILTER (WHERE status='blocked')::int AS blocked,
+            COUNT(*) FILTER (WHERE status IN ('approved','frozen') AND id_verified_at IS NULL)::int AS id_needed
        FROM users`
   );
   const { rows: [m] } = await q(
@@ -91,10 +93,11 @@ r.get('/overview', wrap(async (_req, res) => {
 
 // ---- Customers ----
 r.get('/customers', wrap(async (req, res) => {
-  const status = ['pending', 'approved', 'frozen', 'closed'].includes(req.query.status) ? req.query.status : null;
+  const status = ['pending', 'approved', 'frozen', 'closed', 'blocked', 'id_needed'].includes(req.query.status) ? req.query.status : null;
   const search = String(req.query.q || '').trim();
   const { rows } = await q(
     `SELECT u.id, u.full_name, u.phone, u.email, u.status, u.credit_limit_cents, u.salary_deduction, u.created_at,
+            (u.status IN ('approved','frozen') AND u.id_verified_at IS NULL) AS id_needed,
             COALESCE(e.name, u.employer_other) AS employer,
             COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status<>'paid'),0)::int AS owed,
             COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late'),0)::int AS overdue
@@ -102,10 +105,11 @@ r.get('/customers', wrap(async (req, res) => {
        LEFT JOIN employers e ON e.id=u.employer_id
        LEFT JOIN plans p ON p.user_id=u.id
        LEFT JOIN installments i ON i.plan_id=p.id
-      WHERE ($1::text IS NULL OR u.status=$1)
+      WHERE ($1::text IS NULL OR u.status=$1
+             OR ($1 = 'id_needed' AND u.status IN ('approved','frozen') AND u.id_verified_at IS NULL))
         AND ($2 = '' OR u.full_name ILIKE '%' || $2 || '%' OR u.phone LIKE '%' || $2 || '%')
       GROUP BY u.id, e.name, u.employer_other
-      ORDER BY (u.status='pending') DESC, u.created_at DESC`,
+      ORDER BY (u.status='pending') DESC, (u.status IN ('approved','frozen') AND u.id_verified_at IS NULL) DESC, u.created_at DESC`,
     [status, search]
   );
   res.json(rows);
@@ -118,7 +122,8 @@ r.get('/customers/:id', wrap(async (req, res) => {
             COALESCE(e.name, u.employer_other) AS employer, (u.employer_id IS NOT NULL) AS partner_employer,
             u.date_of_birth, date_part('year', age(u.date_of_birth))::int AS age, u.parish, u.id_type,
             CASE WHEN u.id_number IS NULL THEN NULL ELSE '•••• ' || RIGHT(u.id_number, 4) END AS id_masked,
-            u.monthly_income_cents, u.agreed_terms_at, u.id_review_note
+            u.monthly_income_cents, u.agreed_terms_at, u.id_review_note, u.id_verified_at,
+            u.blocked_reason, u.blocked_at
        FROM users u LEFT JOIN employers e ON e.id=u.employer_id WHERE u.id=$1`, [id]
   );
   if (!u) throw fail(404, 'Customer not found');
@@ -154,6 +159,8 @@ r.get('/customers/:id', wrap(async (req, res) => {
     documents,
     agreements,
     notes,
+    // Deleting is only for people who never borrowed or signed. Everyone else gets blocked.
+    canDelete: plans.length === 0 && agreements.length === 0,
   });
 }));
 
@@ -164,13 +171,18 @@ const toCents = (v) => {
 };
 
 // Approve: verify the ID and set a limit. The customer then signs the agreement to get their card.
+// Also used to verify the ID of an account that was approved before ID checks (limit optional).
 r.post('/customers/:id/approve', wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const limit = toCents(req.body.limit);
-  if (limit < 1000) throw fail(400, 'Set a limit of at least EC$10');
   await tx(async (c) => {
-    const { rows: [u] } = await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE', [id]);
+    const { rows: [u] } = await c.query('SELECT status, id_verified_at, credit_limit_cents FROM users WHERE id=$1 FOR UPDATE', [id]);
     if (!u) throw fail(404, 'Customer not found');
+    if (u.status === 'closed') throw fail(400, 'This application was declined');
+    if (u.status === 'blocked') throw fail(400, 'Unblock the account first');
+    if (u.status !== 'pending' && u.id_verified_at) throw fail(400, 'This customer is already verified');
+    const existing = u.status !== 'pending';
+    const limit = existing && req.body.limit === undefined ? u.credit_limit_cents : toCents(req.body.limit);
+    if (limit < 1000) throw fail(400, 'Set a limit of at least EC$10');
     // Proof of ID is required before anyone can spend.
     const { rows: kinds } = await c.query('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [id]);
     const have = kinds.map((k) => k.kind);
@@ -178,8 +190,14 @@ r.post('/customers/:id/approve', wrap(async (req, res) => {
       throw fail(400, 'This customer has not uploaded their ID photo and selfie yet');
     }
     // The card itself is issued when the customer signs the cardholder agreement in the app.
-    await c.query(`UPDATE users SET status='approved', credit_limit_cents=$2, id_review_note=NULL WHERE id=$1`, [id, limit]);
-    await audit(c, actor(req), 'customer_approved', { userId: id, limitCents: limit });
+    if (existing) {
+      // Keep the current status (a frozen account stays frozen).
+      await c.query('UPDATE users SET credit_limit_cents=$2, id_review_note=NULL, id_verified_at=now() WHERE id=$1', [id, limit]);
+      await audit(c, actor(req), 'id_verified', { userId: id, limitCents: limit });
+    } else {
+      await c.query(`UPDATE users SET status='approved', credit_limit_cents=$2, id_review_note=NULL, id_verified_at=now() WHERE id=$1`, [id, limit]);
+      await audit(c, actor(req), 'customer_approved', { userId: id, limitCents: limit });
+    }
   });
   res.json({ ok: true });
 }));
@@ -190,8 +208,9 @@ r.post('/customers/:id/request-photos', wrap(async (req, res) => {
   const reason = String(req.body.reason || '').trim().slice(0, 300);
   if (!reason) throw fail(400, 'Tell the customer what to fix');
   await tx(async (c) => {
-    const { rowCount } = await c.query(`UPDATE users SET id_review_note=$2 WHERE id=$1 AND status='pending'`, [id, reason]);
-    if (!rowCount) throw fail(400, 'Only pending applications can be sent back');
+    const { rowCount } = await c.query(`UPDATE users SET id_review_note=$2
+        WHERE id=$1 AND (status='pending' OR (status IN ('approved','frozen') AND id_verified_at IS NULL))`, [id, reason]);
+    if (!rowCount) throw fail(400, 'Only customers whose ID is not verified yet can be sent back');
     await audit(c, actor(req), 'id_photos_requested', { userId: id, reason });
   });
   res.json({ ok: true });
@@ -229,11 +248,88 @@ r.patch('/customers/:id', wrap(async (req, res) => {
     }
     if (req.body.status !== undefined) {
       if (!['approved', 'frozen'].includes(req.body.status)) throw fail(400, 'Status must be approved or frozen');
+      if (u.status === 'blocked') throw fail(400, 'Unblock the account first');
       if (u.status === 'pending' || u.status === 'closed') throw fail(400, 'Approve the customer first');
       await c.query('UPDATE users SET status=$2 WHERE id=$1', [id, req.body.status]);
       await audit(c, actor(req), req.body.status === 'frozen' ? 'account_frozen' : 'account_unfrozen', { userId: id });
     }
   });
+  res.json({ ok: true });
+}));
+
+// ---- Revoke access ----
+// Block: the customer can't log in or use their card. Everything they owe and every record
+// (ID photos, agreement, payments) is kept, so you can still collect and take legal action.
+r.post('/customers/:id/block', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (!reason) throw fail(400, 'Write why the account is being blocked');
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!u) throw fail(404, 'Customer not found');
+    if (u.status === 'blocked') throw fail(400, 'This account is already blocked');
+    await c.query(
+      `UPDATE users SET status='blocked', status_before_block=$2, blocked_reason=$3, blocked_at=now() WHERE id=$1`,
+      [id, u.status, reason]
+    );
+    await c.query(`UPDATE cards SET status='frozen', frozen_reason='blocked' WHERE user_id=$1`, [id]);
+    await audit(c, actor(req), 'account_blocked', { userId: id, reason });
+  });
+  res.json({ ok: true });
+}));
+
+r.post('/customers/:id/unblock', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT status, status_before_block FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!u) throw fail(404, 'Customer not found');
+    if (u.status !== 'blocked') throw fail(400, 'This account is not blocked');
+    await c.query(
+      `UPDATE users SET status=$2, status_before_block=NULL, blocked_reason=NULL, blocked_at=NULL WHERE id=$1`,
+      [id, u.status_before_block || 'pending']
+    );
+    // The card comes back, unless a payment is still overdue.
+    const { rows: [late] } = await c.query(
+      `SELECT 1 FROM installments i JOIN plans p ON p.id=i.plan_id WHERE p.user_id=$1 AND i.status='late' LIMIT 1`, [id]
+    );
+    await c.query(
+      `UPDATE cards SET status=$2, frozen_reason=$3 WHERE user_id=$1 AND frozen_reason='blocked'`,
+      [id, late ? 'frozen' : 'active', late ? 'late_payment' : null]
+    );
+    await audit(c, actor(req), 'account_unblocked', { userId: id });
+  });
+  res.json({ ok: true });
+}));
+
+// Delete: removes the customer and their ID photos for good. Only allowed if they never
+// borrowed and never signed the agreement. Anyone with history must be blocked instead,
+// because those records are your evidence and the ledger can never be changed.
+r.delete('/customers/:id', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const files = [];
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT id, full_name, phone FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!u) throw fail(404, 'Customer not found');
+    if (String(req.body?.confirm || '').trim().toLowerCase() !== u.full_name.toLowerCase()) {
+      throw fail(400, `Type the customer's full name to confirm`);
+    }
+    const { rows: [h] } = await c.query(
+      `SELECT (SELECT COUNT(*) FROM plans WHERE user_id=$1)::int AS plans,
+              (SELECT COUNT(*) FROM agreements WHERE user_id=$1)::int AS agreements`, [id]
+    );
+    if (h.plans || h.agreements) {
+      throw fail(400, 'This customer has purchases or a signed agreement on file. Block the account instead.');
+    }
+    const { rows: docs } = await c.query('SELECT filename FROM id_documents WHERE user_id=$1', [id]);
+    files.push(...docs.map((d) => d.filename));
+    await c.query('DELETE FROM id_documents WHERE user_id=$1', [id]);
+    await c.query('DELETE FROM customer_notes WHERE user_id=$1', [id]);
+    await c.query('DELETE FROM authorizations WHERE user_id=$1', [id]); // only declined swipes can exist here
+    await c.query('DELETE FROM cards WHERE user_id=$1', [id]);
+    await c.query('DELETE FROM users WHERE id=$1', [id]);
+    await audit(c, actor(req), 'customer_deleted', { userId: id, name: u.full_name, phone: u.phone, photos: files.length });
+  });
+  files.forEach(removeFile); // photo files go only after the database change is saved
   res.json({ ok: true });
 }));
 

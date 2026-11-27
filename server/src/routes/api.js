@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { q, tx } from '../db.js';
-import { sign, requireUser } from '../auth.js';
+import { sign, requireUser, BLOCKED_MESSAGE } from '../auth.js';
 import { purchasingPower, payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
 import { newCardNumber } from '../lib/cards.js';
@@ -34,8 +34,15 @@ r.post('/auth/login', wrap(async (req, res) => {
     return res.status(401).json({ error: 'Wrong phone number or passcode' });
   }
   attempts.delete(phone);
+  if (user.status === 'blocked') return res.status(403).json({ error: BLOCKED_MESSAGE, blocked: true });
   await tx((c) => audit(c, `user:${user.id}`, 'login', { ip: req.ip }));
   res.json({ token: sign(user.id), name: user.full_name.split(' ')[0] });
+}));
+
+// Public: partner stores for the landing page (no login needed).
+r.get('/stores', wrap(async (_req, res) => {
+  const { rows } = await q('SELECT name, category, color FROM merchants ORDER BY id');
+  res.json(rows);
 }));
 
 r.use(requireUser);
@@ -49,7 +56,7 @@ r.get('/me', wrap(async (req, res) => {
   const power = await purchasingPower({ query: q }, req.userId);
   const { rows: docs } = await q('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [req.userId]);
   const { rows: [card] } = await q('SELECT 1 FROM cards WHERE user_id=$1 LIMIT 1', [req.userId]);
-  const verified = u.status === 'approved' || u.status === 'frozen';
+  const verified = (u.status === 'approved' || u.status === 'frozen') && !!u.id_verified_at;
   const { rows: [due] } = await q(
     `SELECT COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late' OR date_trunc('month', i.due_date) = date_trunc('month', CURRENT_DATE)),0)::int AS this_month,
             COUNT(*) FILTER (WHERE i.status='late')::int AS late
@@ -66,6 +73,7 @@ r.get('/me', wrap(async (req, res) => {
     limit: verified ? u.credit_limit_cents : null,
     power: verified ? power : null,
     hasCard: !!card,
+    idVerified: verified,
     dueThisMonth: due.this_month,
     lateCount: due.late,
     employer: u.employer || u.employer_other,
@@ -114,7 +122,7 @@ r.post('/agreement/accept', wrap(async (req, res) => {
   if (!read) return res.status(400).json({ error: 'Please read the whole agreement first' });
   await tx(async (c) => {
     const { rows: [u] } = await c.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
-    if (u.status !== 'approved') throw Object.assign(new Error('Your ID must be verified before you can get a card'), { status: 403 });
+    if (u.status !== 'approved' || !u.id_verified_at) throw Object.assign(new Error('Your ID must be verified before you can get a card'), { status: 403 });
     if (normName(signature) !== normName(u.full_name)) {
       throw Object.assign(new Error(`Type your full name exactly as: ${u.full_name}`), { status: 400 });
     }

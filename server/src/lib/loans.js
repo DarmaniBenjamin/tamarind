@@ -59,6 +59,7 @@ export async function authorize(client, { cardNumber, merchantId, amountCents })
 
   const { rows: [user] } = await client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [card.user_id]);
   if (user.status !== 'approved') return decline('Account not approved', card, user.id);
+  if (!user.id_verified_at) return decline('ID not verified', card, user.id);
 
   const { rows: [late] } = await client.query(
     `SELECT 1 FROM installments i JOIN plans p ON p.id=i.plan_id

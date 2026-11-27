@@ -172,3 +172,24 @@ CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_user ON authorizations(user_id);
 CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger_entries(account);
+
+-- When staff checked the customer's ID photos. Card, purchasing power and new purchases
+-- stay locked until this is set, including for accounts approved before ID checks existed.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='id_verified_at') THEN
+    ALTER TABLE users ADD COLUMN id_verified_at TIMESTAMPTZ;
+    -- One time only: accounts already approved with an ID photo and selfie on file count as verified.
+    UPDATE users u SET id_verified_at = now()
+     WHERE u.status IN ('approved','frozen')
+       AND EXISTS (SELECT 1 FROM id_documents d WHERE d.user_id=u.id AND d.kind='id_front')
+       AND EXISTS (SELECT 1 FROM id_documents d WHERE d.user_id=u.id AND d.kind='selfie');
+  END IF;
+END $$;
+
+-- Blocked accounts: staff revoked access completely (can't log in, card frozen, records kept).
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check;
+ALTER TABLE users ADD CONSTRAINT users_status_check
+  CHECK (status IN ('pending','approved','frozen','closed','blocked'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status_before_block TEXT;  -- restored on unblock

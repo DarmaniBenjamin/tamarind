@@ -31,8 +31,9 @@ r.post('/:kind', express.raw({ type: () => true, limit: MAX_BYTES }), wrap(async
   const mime = imageType(buf);
   if (!mime) throw fail(400, 'Upload a JPG, PNG or WebP photo');
 
-  const { rows: [u] } = await q('SELECT status FROM users WHERE id=$1', [req.userId]);
-  if (u.status !== 'pending') throw fail(400, 'Your application has already been reviewed');
+  const { rows: [u] } = await q('SELECT status, id_verified_at FROM users WHERE id=$1', [req.userId]);
+  if (u.status === 'closed') throw fail(400, 'Your application has already been reviewed');
+  if (u.id_verified_at) throw fail(400, 'Your ID is already verified');
 
   const name = saveFile(buf, mime);
   try {

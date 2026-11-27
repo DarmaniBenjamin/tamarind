@@ -56,8 +56,8 @@ await tx(async (c) => {
 
   const hash = await bcrypt.hash('1234', 10);
   const { rows: [user] } = await c.query(
-    `INSERT INTO users (full_name, phone, email, passcode_hash, status, credit_limit_cents, employer_id, salary_deduction)
-     VALUES ('Demo Customer','4730000000','demo@example.com',$1,'approved',150000,$2,true) RETURNING id`,
+    `INSERT INTO users (full_name, phone, email, passcode_hash, status, credit_limit_cents, employer_id, salary_deduction, id_verified_at)
+     VALUES ('Demo Customer','4730000000','demo@example.com',$1,'approved',150000,$2,true,now()) RETURNING id`,
     [hash, emp.id]
   );
   const card = newCardNumber();
@@ -90,8 +90,8 @@ await tx(async (c) => {
 
   // A customer who missed a payment, so Collections has something in it.
   const { rows: [late] } = await c.query(
-    `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id)
-     VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2) RETURNING id`, [hash, emp.id]
+    `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id, id_verified_at)
+     VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2,now()) RETURNING id`, [hash, emp.id]
   );
   await c.query('INSERT INTO agreements (user_id, version, text_sha256, signature, ip) VALUES ($1,$2,$3,$4,$5)',
     [late.id, VERSION, HASH, 'Shania Mitchell', 'seed']);
@@ -101,6 +101,10 @@ await tx(async (c) => {
   const b = await authorize(c, { cardNumber: lateCard.number, merchantId: 4, amountCents: 40000 });
   await c.query(`UPDATE installments SET due_date = CURRENT_DATE - 6 WHERE plan_id=$1 AND seq=1`, [b.planId]);
   await markLate(c);
+
+  // The seeded customers were "approved before ID checks" and have no ID photos on file,
+  // so, like real accounts in that position, they must upload their ID before using the card.
+  await c.query('UPDATE users SET id_verified_at=NULL WHERE id = ANY($1)', [[user.id, late.id]]);
 });
 
 console.log('Seeded demo data. Log in with phone 4730000000 and passcode 1234');
