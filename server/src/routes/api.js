@@ -11,8 +11,14 @@ const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
 // ---- Login (phone + 4-digit passcode), with lockout after 5 wrong tries ----
 const attempts = new Map(); // phone -> { count, until }
 
+// Accept 473 000 0000, 1 473 000 0000 or +1 (473) 000-0000: keep the 10-digit number.
+export const normalizePhone = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+};
+
 r.post('/auth/login', wrap(async (req, res) => {
-  const phone = String(req.body.phone || '').replace(/\D/g, '');
+  const phone = normalizePhone(req.body.phone);
   const passcode = String(req.body.passcode || '');
   const a = attempts.get(phone);
   if (a?.until > Date.now()) {
