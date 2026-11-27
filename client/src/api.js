@@ -1,4 +1,17 @@
 // Small fetch wrapper: adds the login token, throws readable errors.
+import { useEffect, useState } from 'react';
+
+// Is this a demo server? (DEMO_MODE in the server's .env). Asked once per page load.
+let demoAsk;
+export const getDemo = () => (demoAsk ||= fetch('/api/config')
+  .then((r) => (r.ok ? r.json() : {})).then((c) => c.demo === true).catch(() => false));
+// null while loading, then true or false.
+export function useDemo() {
+  const [demo, setDemo] = useState(null);
+  useEffect(() => { getDemo().then(setDemo); }, []);
+  return demo;
+}
+
 export const session = {
   get token() { return localStorage.getItem('tm_token'); },
   set token(v) { v ? localStorage.setItem('tm_token', v) : localStorage.removeItem('tm_token'); },

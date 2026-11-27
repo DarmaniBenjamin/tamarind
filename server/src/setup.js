@@ -1,6 +1,8 @@
 // Creates the tables and loads demo data.
 //   npm run db:setup            -> create tables, seed if empty
 //   npm run db:setup -- --reset -> wipe everything and start fresh
+//   add --empty (or set DEMO_MODE=false in .env) for a clean live install:
+//   no demo customers, stores, employers or demo admin. Then run: node src/admin-user.js
 import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
 import { pool, tx } from './db.js';
@@ -12,6 +14,8 @@ import { recordSignature } from './lib/agreement.js';
 const SEED = { ip: 'seed', headers: { 'user-agent': 'Demo data (setup.js)' } };
 
 const reset = process.argv.includes('--reset');
+// Live server: never load demo data or the admin@tamarind.test login.
+const empty = process.argv.includes('--empty') || process.env.DEMO_MODE === 'false';
 
 if (reset) {
   await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, agreements, users,
@@ -23,12 +27,20 @@ console.log('Schema ready');
 
 // First admin account. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env to choose your own.
 const { rows: [{ admins }] } = await pool.query('SELECT COUNT(*)::int AS admins FROM admins');
-if (admins === 0) {
+if (admins === 0 && empty) {
+  console.log('No admin login yet. Create yours with: node src/admin-user.js');
+} else if (admins === 0) {
   const email = (process.env.ADMIN_EMAIL || 'admin@tamarind.test').toLowerCase();
   const password = process.env.ADMIN_PASSWORD || 'admin1234';
   await pool.query('INSERT INTO admins (email, name, password_hash) VALUES ($1,$2,$3)',
     [email, 'Admin', await bcrypt.hash(password, 10)]);
   console.log(`Created admin login: ${email} / ${process.env.ADMIN_PASSWORD ? '(your ADMIN_PASSWORD)' : password}`);
+}
+
+if (empty) {
+  console.log('Clean install: no demo data loaded');
+  await pool.end();
+  process.exit(0);
 }
 
 const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM users');

@@ -40,7 +40,7 @@ export default function AdminShell() {
           ))}
         </nav>
         <div className="admin-user">
-          <span className="muted small">{me?.name}</span>
+          <span className="muted small admin-name" title={me?.name}>{me?.name?.split(' ')[0]}</span>
           <button className="admin-logout" onClick={logout}>Log out</button>
         </div>
       </header>

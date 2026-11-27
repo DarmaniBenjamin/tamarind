@@ -48,6 +48,9 @@ r.get('/plan-terms', wrap(async (_req, res) => {
   res.json({ enabled: s.monthlyPlansEnabled, monthlyRatePct: effectiveRate(s), terms: TERMS, convertDays: CONVERT_DAYS });
 }));
 
+// Public: whether this server is a demo (shows demo logins and the store terminal).
+r.get('/config', (_req, res) => res.json({ demo: process.env.DEMO_MODE !== 'false' }));
+
 // Public: partner stores for the landing page (no login needed).
 r.get('/stores', wrap(async (_req, res) => {
   const { rows } = await q('SELECT name, category, color FROM merchants ORDER BY id');

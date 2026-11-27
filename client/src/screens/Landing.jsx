@@ -5,9 +5,6 @@ import { money, session } from '../api.js';
 import { Avatar, Icon, Wordmark } from '../ui.jsx';
 import './landing.css';
 
-const FALLBACK_STORES = ['Island Electronics', 'Spice Basket Market', 'Carenage Threads', 'Grand Anse Hardware',
-  'Bay Pharmacy', 'Phone Hub GND', 'Levera Sports', 'Belmont Furniture'].map((name) => ({ name }));
-
 const steps = (cfg) => [
   ['Apply in minutes', 'Tell us about you and your job, then add a photo of your ID. No paperwork, no office visit.'],
   ['Get your card', 'Once your ID is verified, read and sign your agreement and your Tamarind Card is ready to use.'],
@@ -171,13 +168,13 @@ function Calculator({ cfg }) {
 export default function Landing() {
   useReveal();
   const loggedIn = !!session.token;
-  const [stores, setStores] = useState(FALLBACK_STORES);
+  const [stores, setStores] = useState([]); // real partner stores only; the section hides when there are none
   const [cfg, setCfg] = useState(FALLBACK_TERMS); // monthly plans on/off and rate, from the admin Settings page
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     fetch('/api/plan-terms').then((r) => (r.ok ? r.json() : Promise.reject())).then(setCfg).catch(() => {});
-    fetch('/api/stores').then((r) => (r.ok ? r.json() : Promise.reject())).then((s) => s.length && setStores(s)).catch(() => {});
+    fetch('/api/stores').then((r) => (r.ok ? r.json() : Promise.reject())).then((s) => Array.isArray(s) && setStores(s)).catch(() => {});
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -198,7 +195,7 @@ export default function Landing() {
           <nav className="lp-links">
             <a href="#how">How it works</a>
             <a href="#calculator">Calculator</a>
-            <a href="#stores">Stores</a>
+            {stores.length > 0 && <a href="#stores">Stores</a>}
             <a href="#faq">FAQ</a>
           </nav>
           <div className="lp-nav-actions">
@@ -232,6 +229,7 @@ export default function Landing() {
         <TiltCard />
       </section>
 
+      {stores.length > 0 && (
       <section id="stores" className="lp-stores" aria-label="Partner stores">
         <p className="lp-stores-title">Shop at partner stores across the island</p>
         <div className="lp-marquee">
@@ -244,6 +242,7 @@ export default function Landing() {
           </div>
         </div>
       </section>
+      )}
 
       <section id="how" className="lp-section lp-wrap">
         <div className="lp-head lp-reveal">

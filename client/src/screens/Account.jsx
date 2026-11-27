@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLive } from '../live.js';
-import { api, money, session } from '../api.js';
+import { api, money, session, useDemo } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Toast, TopBar } from '../ui.jsx';
 import { SignedDocView, downloadPdf } from './SignDoc.jsx';
 
 export default function Account() {
   const nav = useNavigate();
   const [me, setMe] = useState(null);
+  const demo = useDemo();
   const [toast, setToast] = useState('');
 
   const [docs, setDocs] = useState([]); // signed agreements
@@ -87,6 +88,7 @@ export default function Account() {
         </section>
 
         <section>
+        {demo && (<>
         <h2 className="h2 first-desktop">Demo tools</h2>
         <div className="list-card">
           <a className="row" href="/terminal" target="_blank" rel="noreferrer">
@@ -100,6 +102,7 @@ export default function Account() {
             <Icon name="chevron" size={18} />
           </button>
         </div>
+        </>)}
 
         <button className="btn-ghost" onClick={logout}>Log out</button>
         </section>

@@ -99,7 +99,13 @@ async function main() {
 }
 
 main().then(() => { rl.close(); return pool.end(); }).catch(async (e) => {
-  console.error('\nError:', e.message);
+  const code = e.code || e.errors?.[0]?.code;
+  const why = code === 'ECONNREFUSED' ? "Can't reach the database. Is PostgreSQL running? Try: sudo systemctl enable --now postgresql"
+    : code === '28P01' ? 'The database password in DATABASE_URL (.env) is wrong.'
+    : code === '3D000' ? 'The database named in DATABASE_URL (.env) does not exist.'
+    : code === '42P01' ? 'Tables are missing. Run: npm run db:setup'
+    : e.message || code || String(e);
+  console.error('\nError:', why);
   rl.close();
   await pool.end();
   process.exit(1);

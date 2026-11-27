@@ -1,6 +1,6 @@
 // DEMO: pretend to be a shop's card machine.
 import { useEffect, useState } from 'react';
-import { api, money, session } from '../api.js';
+import { api, money, session, useDemo } from '../api.js';
 import { Icon, Wordmark } from '../ui.jsx';
 
 export default function Terminal() {
@@ -10,6 +10,7 @@ export default function Terminal() {
   const [cardNumber, setCardNumber] = useState('');
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const demo = useDemo();
 
   useEffect(() => {
     api('/sim/merchants').then((l) => { setStores(l); setMerchantId(String(l[0]?.id || '')); }).catch(() => {});
@@ -29,6 +30,15 @@ export default function Terminal() {
   };
 
   const store = stores.find((s) => String(s.id) === merchantId);
+
+  if (demo === false) {
+    return (
+      <div className="terminal">
+        <div className="term-head"><Wordmark size={20} /></div>
+        <p className="muted center">The store terminal is only available on demo servers.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="terminal">

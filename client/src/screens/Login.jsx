@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, session } from '../api.js';
+import { api, session, useDemo } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
 
 const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
@@ -8,6 +8,7 @@ const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'],
 
 export default function Login() {
   const nav = useNavigate();
+  const demo = useDemo();
   const [phone, setPhone] = useState(session.phone || '');
   const [step, setStep] = useState(session.phone ? 'passcode' : 'phone');
   const [code, setCode] = useState('');
@@ -84,7 +85,7 @@ export default function Login() {
           {error && <p className="error">{error}</p>}
           <button className="btn-primary" type="submit" disabled={checking}>{checking ? <Spinner /> : 'Continue'}</button>
           <p className="muted small center">New here? Enter your number to apply.</p>
-          <p className="muted small center">Demo login: 473 000 0000 · passcode 1234</p>
+          {demo && <p className="muted small center">Demo login: 473 000 0000 · passcode 1234</p>}
         </form>
       </div>
     );
