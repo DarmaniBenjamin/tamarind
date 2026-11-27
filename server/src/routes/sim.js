@@ -13,7 +13,7 @@ r.use((req, res, next) => {
 });
 
 r.get('/merchants', wrap(async (_req, res) => {
-  const { rows } = await q('SELECT id, name, color FROM merchants ORDER BY id');
+  const { rows } = await q('SELECT id, name, color FROM merchants WHERE active ORDER BY id');
   res.json(rows);
 }));
 

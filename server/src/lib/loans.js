@@ -38,12 +38,13 @@ export async function purchasingPower(client, userId) {
 
 // Called when a card is swiped. Returns { approved, reason?, planId? }.
 // This is the logic a real issuer (Marqeta, Lithic) would call over a webhook.
-export async function authorize(client, { cardNumber, merchantId, amountCents }) {
+// The store portal also sends the card's expiry and CVV, which must match.
+export async function authorize(client, { cardNumber, merchantId, amountCents, expiry, cvv, storeLoginId = null }) {
   const decline = async (reason, card, userId) => {
     await client.query(
-      `INSERT INTO authorizations (card_id, user_id, merchant_id, amount_cents, approved, decline_reason)
-       VALUES ($1,$2,$3,$4,false,$5)`,
-      [card?.id || null, userId || null, merchantId, amountCents, reason]
+      `INSERT INTO authorizations (card_id, user_id, merchant_id, amount_cents, approved, decline_reason, store_login_id)
+       VALUES ($1,$2,$3,$4,false,$5,$6)`,
+      [card?.id || null, userId || null, merchantId, amountCents, reason, storeLoginId]
     );
     return { approved: false, reason };
   };
@@ -54,6 +55,8 @@ export async function authorize(client, { cardNumber, merchantId, amountCents })
     'SELECT * FROM cards WHERE number=$1 FOR UPDATE', [cardNumber]
   );
   if (!card) return decline('Card not found');
+  if (expiry !== undefined && String(expiry).replace(/\s/g, '') !== card.expiry) return decline('Card details don\'t match', card, card.user_id);
+  if (cvv !== undefined && String(cvv).trim() !== card.cvv) return decline('Card details don\'t match', card, card.user_id);
   if (card.status !== 'active') return decline('Card is frozen', card, card.user_id);
 
   const { rows: [user] } = await client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [card.user_id]);
@@ -71,6 +74,7 @@ export async function authorize(client, { cardNumber, merchantId, amountCents })
 
   const { rows: [merchant] } = await client.query('SELECT * FROM merchants WHERE id=$1', [merchantId]);
   if (!merchant) return decline('Unknown merchant', card, user.id);
+  if (!merchant.active) return decline('Store is not active', card, user.id);
 
   // Approved: create the plan and its schedule.
   const { down, rows } = buildSchedule(amountCents);
@@ -95,24 +99,20 @@ export async function authorize(client, { cardNumber, merchantId, amountCents })
     { account: `payable:merchant:${merchant.id}`, credit: amountCents - fee },
     { account: 'revenue:merchant_fees', credit: fee },
   ], { ...ref, memo: `Purchase at ${merchant.name}` });
-  // 2. We pay the merchant (instant in the demo).
+  // 2. Customer pays the down payment to the store at the till, so we owe the store that much less.
+  //    The rest is paid to the store later (admin portal: Stores > Record payout).
   await post(client, [
-    { account: `payable:merchant:${merchant.id}`, debit: amountCents - fee },
-    { account: 'cash', credit: amountCents - fee },
-  ], { ...ref, memo: 'Merchant settlement' });
-  // 3. Customer pays the down payment at the till.
-  await post(client, [
-    { account: 'cash', debit: down },
+    { account: `payable:merchant:${merchant.id}`, debit: down },
     { account: `receivable:user:${user.id}`, credit: down },
-  ], { ...ref, memo: 'Down payment' });
+  ], { ...ref, memo: 'Down payment taken by the store' });
 
   await client.query(
-    `INSERT INTO authorizations (card_id, user_id, merchant_id, amount_cents, approved, plan_id)
-     VALUES ($1,$2,$3,$4,true,$5)`,
-    [card.id, user.id, merchant.id, amountCents, plan.id]
+    `INSERT INTO authorizations (card_id, user_id, merchant_id, amount_cents, approved, plan_id, store_login_id)
+     VALUES ($1,$2,$3,$4,true,$5,$6)`,
+    [card.id, user.id, merchant.id, amountCents, plan.id, storeLoginId]
   );
-  await audit(client, `card:${card.id}`, 'purchase_approved', { planId: plan.id, amountCents, merchant: merchant.name });
-  return { approved: true, planId: plan.id };
+  await audit(client, `card:${card.id}`, 'purchase_approved', { planId: plan.id, amountCents, merchant: merchant.name, userId: user.id });
+  return { approved: true, planId: plan.id, downCents: down, feeCents: fee, customer: user.full_name.split(' ')[0] };
 }
 
 // Record a payment on one installment.

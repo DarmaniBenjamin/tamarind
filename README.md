@@ -29,14 +29,16 @@ Store terminal (fake card machine): http://localhost:5173/terminal
 
 ## How a purchase works
 
-1. A card is swiped. `authorize()` checks the card, the account status, any overdue payments and the purchasing power.
-2. If it's approved, a plan is created: 25% down, then 3 payments every 14 days.
-3. The ledger records the customer debt, the payment to the store (minus the merchant fee) and the down payment.
-4. Every hour, `markLate()` flags missed payments and freezes those cards. Paying unfreezes them.
+1. Store staff charge the card in the store portal (`/store`). `authorize()` checks the card details, the account status, any overdue payments and the purchasing power.
+2. If it's approved, a plan is created: 25% down (paid to the store at the till), then 3 payments every 14 days.
+3. The ledger records the customer debt and what Tamarind owes the store (the sale minus the fee minus the down payment). Admins record payouts to stores in **Stores**.
+4. Every hour, `markLate()` flags missed payments and freezes those cards, and payment reminders go out by text (9am-6pm). Paying unfreezes them.
+5. Customers on salary deduction: **Employers > employer** gives a deduction list (PDF or spreadsheet) for a pay date. When the employer pays, mark it received.
 
 The ledger and audit log can't be edited or deleted.
 
 ## Production (single server)
 
 Run `cd client && npm run build`, then `cd server && npm start`. The API serves the built app.
-Set `DEMO_MODE=false` to switch off the store-terminal endpoints.
+Set `DEMO_MODE=false` for a live server: no demo data, no on-screen sign-up codes, no demo store terminal.
+Texts, email and backups are set in `server/.env` (see `.env.example`). Back up nightly with `server/scripts/backup.sh`.

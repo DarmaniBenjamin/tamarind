@@ -39,7 +39,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     try { sessionStorage.setItem('tm_notice', data.error); } catch { /* storage unavailable */ }
     window.location.href = '/login';
   }
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status });
   return data;
 }
 

@@ -50,7 +50,40 @@ const ACTIONS = {
   account_blocked: 'Account blocked',
   account_unblocked: 'Account unblocked',
   customer_deleted: 'Customer deleted',
+  store_added: 'Store added',
+  store_updated: 'Store details changed',
+  store_turned_on: 'Store turned on',
+  store_turned_off: 'Store turned off',
+  store_deleted: 'Store deleted',
+  store_login_added: 'Store login added',
+  store_login_password_set: 'Store login password changed',
+  store_login_turned_on: 'Store login turned on',
+  store_login_turned_off: 'Store login turned off',
+  store_paid_out: 'Store paid out',
+  employer_added: 'Employer added',
+  employer_updated: 'Employer details changed',
+  employer_turned_on: 'Employer turned on',
+  employer_turned_off: 'Employer turned off',
+  employer_deleted: 'Employer deleted',
+  payroll_list_downloaded: 'Deduction list downloaded',
+  payroll_received: 'Salary deductions received',
 };
+// Download a file (PDF, CSV) that needs the admin login.
+export async function adminDownload(path) {
+  const res = await fetch(`/api/admin${path}`, { headers: { Authorization: `Bearer ${adminSession.token}` } });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not download the file');
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'download';
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 export const actionLabel = (a) => ACTIONS[a] || a.replace(/_/g, ' ');
 
 export const dateTime = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

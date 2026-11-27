@@ -26,6 +26,11 @@ import Customers from './admin/Customers.jsx';
 import Customer from './admin/Customer.jsx';
 import Collections from './admin/Collections.jsx';
 import Settings from './admin/Settings.jsx';
+import Stores from './admin/Stores.jsx';
+import Store from './admin/Store.jsx';
+import Employers from './admin/Employers.jsx';
+import Employer from './admin/Employer.jsx';
+import StorePortal, { StoreLogin } from './store/StorePortal.jsx';
 
 function AppShell() {
   const location = useLocation();
@@ -55,12 +60,18 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Route path="/agreement" element={<Agreement />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/terminal" element={<Terminal />} />
+        <Route path="/store/login" element={<StoreLogin />} />
+        <Route path="/store" element={<StorePortal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>
           <Route index element={<Overview />} />
           <Route path="customers" element={<Customers />} />
           <Route path="customers/:id" element={<Customer />} />
           <Route path="collections" element={<Collections />} />
+          <Route path="stores" element={<Stores />} />
+          <Route path="stores/:id" element={<Store />} />
+          <Route path="employers" element={<Employers />} />
+          <Route path="employers/:id" element={<Employer />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route element={<AppShell />}>

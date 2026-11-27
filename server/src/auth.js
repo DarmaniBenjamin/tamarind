@@ -8,18 +8,19 @@ const secret = () => {
 
 export const sign = (userId) => jwt.sign({ sub: userId }, secret(), { expiresIn: '12h' });
 export const signAdmin = (adminId) => jwt.sign({ sub: adminId, role: 'admin' }, secret(), { expiresIn: '8h' });
+export const signStore = (loginId) => jwt.sign({ sub: loginId, role: 'store' }, secret(), { expiresIn: '12h' });
 
 const readToken = (req) => jwt.verify((req.headers.authorization || '').replace(/^Bearer /, ''), secret());
 
 export const BLOCKED_MESSAGE = 'This account has been blocked. Contact Tamarind if you think this is a mistake.';
 
-// Customer routes. An admin token is refused here so the two can never be mixed up.
+// Customer routes. Admin and store tokens are refused here so they can never be mixed up.
 // The account is checked on every request, so blocking or deleting it takes effect at once.
 export async function requireUser(req, res, next) {
   let t;
   try {
     t = readToken(req);
-    if (t.role === 'admin') throw new Error('admin token');
+    if (t.role) throw new Error('staff token');
   } catch {
     return res.status(401).json({ error: 'Please log in again' });
   }
@@ -43,5 +44,28 @@ export function requireAdmin(req, res, next) {
     next();
   } catch {
     res.status(401).json({ error: 'Please log in again' });
+  }
+}
+
+// Store portal routes: only tokens from the store login, and only while that login and its store are active.
+export async function requireStore(req, res, next) {
+  let t;
+  try {
+    t = readToken(req);
+    if (t.role !== 'store') throw new Error('not store');
+  } catch {
+    return res.status(401).json({ error: 'Please log in again' });
+  }
+  try {
+    const { rows: [l] } = await q(
+      `SELECT l.id, l.name, l.merchant_id, m.name AS store, m.color
+         FROM store_logins l JOIN merchants m ON m.id=l.merchant_id
+        WHERE l.id=$1 AND l.active AND m.active`, [t.sub]
+    );
+    if (!l) return res.status(401).json({ error: 'This store login is turned off. Contact Tamarind.' });
+    req.store = l;
+    next();
+  } catch (e) {
+    next(e);
   }
 }

@@ -18,7 +18,7 @@ const reset = process.argv.includes('--reset');
 const empty = process.argv.includes('--empty') || process.env.DEMO_MODE === 'false';
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, agreements, users,
+  await pool.query(`DROP TABLE IF EXISTS store_payouts, authorizations, store_logins, installments, plans, cards, customer_notes, id_documents, agreements, users,
     merchants, employers, ledger_entries, audit_log, admins, settings CASCADE`);
   console.log('Dropped all tables');
 }
@@ -68,6 +68,10 @@ await tx(async (c) => {
     await c.query('INSERT INTO merchants (name, category, offer, color) VALUES ($1,$2,$3,$4)',
       [name, category, offer, color]);
   }
+
+  // A store login for the store portal (/store).
+  await c.query(`INSERT INTO store_logins (merchant_id, name, email, password_hash) VALUES (1, 'Demo Cashier', 'store@tamarind.test', $1)`,
+    [await bcrypt.hash('store1234', 10)]);
 
   const hash = await bcrypt.hash('1234', 10);
   const { rows: [user] } = await c.query(
@@ -124,4 +128,5 @@ await tx(async (c) => {
 });
 
 console.log('Seeded demo data. Log in with phone 4730000000 and passcode 1234');
+console.log('Store portal (/store): store@tamarind.test / store1234');
 await pool.end();

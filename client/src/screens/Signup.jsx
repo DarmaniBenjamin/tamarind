@@ -67,6 +67,9 @@ export default function Signup() {
   const [error, setError] = useState('');
   const [employers, setEmployers] = useState([]);
   const [demoCode, setDemoCode] = useState('');
+  const [sentBy, setSentBy] = useState(null);      // where the last code went: { channel: 'sms' } or { channel: 'email', email }
+  const [emailMode, setEmailMode] = useState(false); // showing "get the code by email"
+  const [codeEmail, setCodeEmail] = useState('');
   const [resendIn, setResendIn] = useState(0);
   const [pass1, setPass1] = useState('');
   const [pass2, setPass2] = useState('');
@@ -96,14 +99,16 @@ export default function Signup() {
     go(STEPS[idx - 1], 'back');
   };
 
-  async function sendCode(phone = f.phone) {
+  async function sendCode(phone = f.phone, email = '') {
     setBusy(true); setError('');
     try {
-      const r = await api('/auth/otp', { method: 'POST', body: { phone } });
+      const r = await api('/auth/otp', { method: 'POST', body: email ? { phone, channel: 'email', email } : { phone } });
       setDemoCode(r.demoCode || '');
+      setSentBy(email ? { channel: 'email', email } : { channel: 'sms' });
+      if (email) { setEmailMode(false); setF((v) => ({ ...v, email: v.email || email })); }
       setResendIn(30);
       return true;
-    } catch (e) { setError(e.message); return false; } finally { setBusy(false); }
+    } catch (e) { setError(e.message); return e.status === 502 ? 'not-sent' : false; } finally { setBusy(false); }
   }
 
   const run = async (fn) => { setBusy(true); setError(''); try { await fn(); } catch (e) { setError(e.message); } setBusy(false); };
@@ -114,7 +119,13 @@ export default function Signup() {
       if (tenDigits(f.phone).length !== 10) throw new Error('Enter your 10-digit number');
       const r = await api('/auth/check', { method: 'POST', body: { phone: f.phone } });
       if (r.exists) { session.phone = tenDigits(f.phone); nav('/login', { replace: true }); return; }
-      if (await sendCode()) go('code');
+      const sent = await sendCode();
+      if (sent === true) return go('code');
+      if (sent === 'not-sent') { // the text couldn't be sent: go on and offer email instead
+        go('code');
+        setEmailMode(true);
+        setError("We couldn't text a code to that number. Get it by email instead.");
+      }
     }),
     code: () => run(async () => {
       if (digits(f.code).length !== 6) throw new Error('Enter the 6-digit code');
@@ -207,7 +218,8 @@ export default function Signup() {
         {step === 'code' && (
           <form onSubmit={(e) => { e.preventDefault(); next.code(); }}>
             <h1>Enter the code</h1>
-            <p className="muted">We sent a 6-digit code to +1 {prettyPhone(f.phone)}.</p>
+            <p className="muted">{sentBy?.channel === 'email' ? <>We emailed a 6-digit code to <b>{sentBy.email}</b>. Check your spam folder if it's not there.</>
+              : sentBy ? `We sent a 6-digit code to +1 ${prettyPhone(f.phone)}.` : `Get a 6-digit code to check +1 ${prettyPhone(f.phone)} is yours.`}</p>
             <div className="phone-input big code-input">
               <input inputMode="numeric" autoFocus autoComplete="one-time-code" maxLength={6} placeholder="••••••"
                 value={f.code} onChange={(e) => setF((v) => ({ ...v, code: digits(e.target.value).slice(0, 6) }))} aria-label="6-digit code" />
@@ -215,9 +227,24 @@ export default function Signup() {
             {demoCode && <p className="demo-note">Demo mode: your code is <b>{demoCode}</b></p>}
             {error && <p className="error">{error}</p>}
             <button className="btn-primary" disabled={busy || f.code.length !== 6}>{busy ? <Spinner /> : 'Verify'}</button>
-            <button type="button" className="link center-block" disabled={resendIn > 0 || busy} onClick={() => sendCode()}>
-              {resendIn > 0 ? `Send a new code in ${resendIn}s` : 'Send a new code'}
+            <button type="button" className="link center-block" disabled={resendIn > 0 || busy} onClick={() => sendCode(f.phone, sentBy?.channel === 'email' ? sentBy.email : '')}>
+              {resendIn > 0 ? `Send a new code in ${resendIn}s` : sentBy ? 'Send a new code' : 'Try texting again'}
             </button>
+            {!emailMode ? (
+              <button type="button" className="link center-block" onClick={() => { setEmailMode(true); setCodeEmail(codeEmail || f.email); }}>
+                {sentBy?.channel === 'email' ? 'Use a different email' : 'Get the code by email instead'}
+              </button>
+            ) : (
+              <div className="email-code">
+                <label className="field-label" htmlFor="code-email">Email the code to</label>
+                <div className="email-code-row">
+                  <input id="code-email" className="input" type="email" autoComplete="email" placeholder="you@example.com" value={codeEmail}
+                    onChange={(e) => setCodeEmail(e.target.value)} />
+                  <button type="button" className="btn-pill" disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(codeEmail.trim())}
+                    onClick={() => sendCode(f.phone, codeEmail.trim())}>{busy ? <Spinner /> : 'Send'}</button>
+                </div>
+              </div>
+            )}
           </form>
         )}
 

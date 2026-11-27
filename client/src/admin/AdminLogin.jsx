@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Spinner, Wordmark } from '../ui.jsx';
 import { adminApi, adminSession } from './adminApi.js';
+import { useDemo } from '../api.js';
 
 export default function AdminLogin() {
   const nav = useNavigate();
@@ -9,6 +10,7 @@ export default function AdminLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const demo = useDemo();
 
   const submit = async (e) => {
     e.preventDefault();
@@ -40,7 +42,7 @@ export default function AdminLogin() {
         </div>
         {error && <p className="error">{error}</p>}
         <button className="btn-primary" disabled={busy || !email || !password}>{busy ? <Spinner /> : 'Log in'}</button>
-        <p className="muted small center">Demo: admin@tamarind.test · admin1234</p>
+        {demo && <p className="muted small center">Demo: admin@tamarind.test · admin1234</p>}
       </form>
     </div>
   );

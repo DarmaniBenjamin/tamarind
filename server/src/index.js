@@ -9,8 +9,10 @@ import admin from './routes/admin.js';
 import signup from './routes/signup.js';
 import events from './routes/events.js';
 import documents from './routes/documents.js';
+import store from './routes/store.js';
 import { tx } from './db.js';
 import { markLate } from './lib/loans.js';
+import { sendReminders } from './lib/reminders.js';
 
 const app = express();
 // Behind nginx: take the customer's real IP from X-Forwarded-For, but only when the request comes
@@ -23,6 +25,7 @@ app.use('/api/admin', admin); // must come before /api, which requires a custome
 app.use('/api/auth', signup);
 app.use('/api/events', events);
 app.use('/api/me/documents', documents);
+app.use('/api/store', store); // store portal
 app.use('/api', api);
 
 // Serve the built React app (client/dist) in production.
@@ -37,8 +40,12 @@ app.use((err, _req, res, _next) => {
   res.status(err.status || 500).json({ error: err.status ? err.message : 'Something went wrong' });
 });
 
-// Check for missed payments at start-up and every hour.
-const daily = () => tx(markLate).then((n) => n && console.log(`Marked ${n} plan(s) late`)).catch(console.error);
+// Check for missed payments at start-up and every hour, then send any payment reminders by text.
+const daily = () => tx(markLate)
+  .then((n) => n && console.log(`Marked ${n} plan(s) late`))
+  .then(() => sendReminders())
+  .then((r) => r.sent && console.log(`Sent ${r.sent} payment reminder(s)`))
+  .catch(console.error);
 daily();
 setInterval(daily, 60 * 60 * 1000);
 

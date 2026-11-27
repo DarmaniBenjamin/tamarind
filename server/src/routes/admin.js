@@ -9,6 +9,7 @@ import { filePath, removeFile } from '../lib/documents.js';
 import { DOCS, signedText } from '../lib/agreement.js';
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
 import { LIMITS, getSettings } from '../lib/settings.js';
+import partners from './partners.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -37,6 +38,7 @@ r.post('/login', wrap(async (req, res) => {
 
 r.use(requireAdmin);
 const actor = (req) => `admin:${req.adminId}`;
+r.use(partners); // stores, employers, payroll deductions, text/email check
 
 r.get('/me', wrap(async (req, res) => {
   const { rows: [a] } = await q('SELECT id, name, email FROM admins WHERE id=$1', [req.adminId]);
@@ -78,7 +80,7 @@ r.get('/overview', wrap(async (_req, res) => {
        LEFT JOIN installments i ON i.id = (a.details->>'installmentId')::int
        LEFT JOIN plans ip ON ip.id = i.plan_id
        LEFT JOIN users iu ON iu.id = ip.user_id
-      WHERE a.action NOT IN ('login', 'admin_login', 'id_photo_viewed', 'agreement_viewed')
+      WHERE a.action NOT IN ('login', 'admin_login', 'store_login', 'id_photo_viewed', 'agreement_viewed', 'payroll_list_downloaded')
       ORDER BY a.id DESC LIMIT 12`
   );
   res.json({

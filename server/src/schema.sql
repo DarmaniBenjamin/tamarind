@@ -228,3 +228,48 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_by TEXT
 );
+
+-- Stores and employers are managed from the admin portal. Once they have history they are
+-- switched off (active=false) instead of deleted.
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS contact_name TEXT;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS payout_details TEXT;   -- bank and account the store is paid to
+ALTER TABLE merchants ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE employers ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE employers ADD COLUMN IF NOT EXISTS contact_name TEXT;
+ALTER TABLE employers ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE employers ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE employers ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+-- Store staff logins for the store portal (/store), where they charge customers' cards.
+CREATE TABLE IF NOT EXISTS store_logins (
+  id             SERIAL PRIMARY KEY,
+  merchant_id    INTEGER NOT NULL REFERENCES merchants(id),
+  name           TEXT NOT NULL,
+  email          TEXT NOT NULL UNIQUE,
+  password_hash  TEXT NOT NULL,
+  active         BOOLEAN NOT NULL DEFAULT true,
+  last_login_at  TIMESTAMPTZ,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE authorizations ADD COLUMN IF NOT EXISTS store_login_id INTEGER REFERENCES store_logins(id);
+
+-- Money paid out to stores for their sales (we owe each store the purchase minus our fee).
+CREATE TABLE IF NOT EXISTS store_payouts (
+  id            SERIAL PRIMARY KEY,
+  merchant_id   INTEGER NOT NULL REFERENCES merchants(id),
+  amount_cents  INTEGER NOT NULL CHECK (amount_cents > 0),
+  method        TEXT NOT NULL,
+  reference     TEXT,
+  admin_id      INTEGER REFERENCES admins(id),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DROP TRIGGER IF EXISTS payouts_no_change ON store_payouts;
+CREATE TRIGGER payouts_no_change BEFORE UPDATE OR DELETE ON store_payouts
+  FOR EACH ROW EXECUTE FUNCTION block_changes();
+
+-- Text reminders already sent, so nobody gets the same one twice.
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ;
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS late_notice_sent_at TIMESTAMPTZ;

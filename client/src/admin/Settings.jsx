@@ -127,7 +127,62 @@ export default function Settings() {
           {dirty && <button type="button" className="btn-pill ghost" onClick={() => setForm(s)}>Undo</button>}
         </div>
       </form>
+
+      <Messaging />
       <Toast msg={toast} />
     </>
+  );
+}
+
+const SMS_NAMES = { android: 'Your Android phone (SMS Gateway app)', twilio: 'Twilio' };
+
+// Which text/email service the server is set up with (from .env), and a test message.
+function Messaging() {
+  const [n, setN] = useState(null);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  useEffect(() => { adminApi('/notify').then(setN).catch(() => setN({ sms: null, email: false })); }, []);
+  if (!n) return null;
+  const isEmail = to.includes('@');
+
+  const test = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setResult(null);
+    try {
+      const r = await adminApi('/notify/test', { method: 'POST', body: isEmail ? { email: to } : { phone: to } });
+      setResult(r.provider === 'log'
+        ? { ok: false, msg: `Not really sent: no ${isEmail ? 'email' : 'text'} service is set up, so it was only written to the server log.` }
+        : { ok: true, msg: `Sent. Check ${isEmail ? 'the inbox' : 'the phone'}.` });
+    } catch (err) { setResult({ ok: false, msg: err.message }); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="messaging">
+      <h2 className="h2 settings-h2">Texts and email</h2>
+      <section className="setting-card">
+        <div className="setting-row static">
+          <span><b>Text messages</b><small>{n.sms ? `Sent with ${SMS_NAMES[n.sms] || n.sms}. Sign-up codes and payment reminders go out by text.`
+            : 'Not set up. Sign-up codes and payment reminders can\'t be texted yet. Set SMS_PROVIDER in the server\'s .env file.'}</small></span>
+          <span className={'chip ' + (n.sms ? 'chip-green' : 'chip-red')}>{n.sms ? 'On' : 'Off'}</span>
+        </div>
+        <div className="setting-row static">
+          <span><b>Email</b><small>{n.email ? 'Customers can get their sign-up code by email instead of a text.'
+            : 'Not set up. Set the SMTP settings in the server\'s .env file to let customers get codes by email.'}</small></span>
+          <span className={'chip ' + (n.email ? 'chip-green' : 'chip-violet')}>{n.email ? 'On' : 'Off'}</span>
+        </div>
+        <form className="setting-detail flush test-send" onSubmit={test}>
+          <label className="field"><span className="field-label">Send a test to a phone number or email</span>
+            <span className="pw-line">
+              <input className="input" value={to} onChange={(e) => setTo(e.target.value)} placeholder="473 555 1234 or you@example.com" aria-label="Phone or email" />
+              <button className="btn-pill" disabled={busy || to.trim().length < 5}>{busy ? <Spinner /> : 'Send test'}</button>
+            </span>
+          </label>
+          {result && <p className={result.ok ? 'ok-text small' : 'error'}>{result.msg}</p>}
+        </form>
+      </section>
+    </div>
   );
 }

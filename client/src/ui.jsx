@@ -23,6 +23,10 @@ const P = {
   store: 'M4 9 5.5 4h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6',
   download: 'M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14',
   doc: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+  briefcase: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+  plus: 'M12 5v14M5 12h14',
+  send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
+  wallet: 'M4 7h15a1 1 0 0 1 1 1v11H4zM4 7l12-3v3M16 13h.01',
 };
 
 export function Icon({ name, size = 22, stroke = 1.8, ...rest }) {

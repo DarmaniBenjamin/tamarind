@@ -7,6 +7,7 @@ import { q, tx } from '../db.js';
 import { sign } from '../auth.js';
 import { audit } from '../lib/ledger.js';
 import { normalizePhone } from './api.js';
+import { sendEmail, sendSms } from '../lib/notify.js';
 import { ACCOUNT_TERMS, ACCOUNT_HASH, checkSignature, recordSignature } from '../lib/agreement.js';
 
 const r = Router();
@@ -27,12 +28,17 @@ r.post('/check', wrap(async (req, res) => {
   res.json({ exists: !!u });
 }));
 
-// ---- One-time codes (kept in memory; a real SMS provider plugs in where it says SEND) ----
+// ---- One-time codes (kept in memory), sent by text or, if the customer prefers, by email ----
 const codes = new Map(); // phone -> { code, expires, tries, sentAt, sentCount, windowStart }
+
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 r.post('/otp', wrap(async (req, res) => {
   const phone = normalizePhone(req.body.phone);
   if (!validPhone(phone)) throw fail(400, 'Enter a 10-digit phone number');
+  const byEmail = req.body.channel === 'email';
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (byEmail && !validEmail(email)) throw fail(400, 'Enter a valid email address');
   const now = Date.now();
   const prev = codes.get(phone);
   if (prev && now - prev.sentAt < 30e3) throw fail(429, 'Wait 30 seconds before asking for another code');
@@ -42,9 +48,16 @@ r.post('/otp', wrap(async (req, res) => {
 
   const code = String(randomInt(100000, 1000000));
   codes.set(phone, { code, expires: now + 10 * 60e3, tries: 0, sentAt: now, sentCount, windowStart });
-  // SEND: replace this log with an SMS provider (e.g. Twilio) when going live.
-  console.log(`[sign-up] code for ${phone}: ${code}`);
-  res.json({ sent: true, ...(demo() ? { demoCode: code } : {}) });
+  const text = `Your Tamarind code is ${code}. It expires in 10 minutes. Never share it with anyone.`;
+  try {
+    if (byEmail) await sendEmail(email, `Your Tamarind code: ${code}`, text);
+    else await sendSms(phone, text);
+  } catch (e) {
+    console.error(`[sign-up] could not send code to ${byEmail ? email : phone}:`, e.message);
+    codes.set(phone, { ...codes.get(phone), sentAt: 0 }); // let them try again straight away
+    throw fail(502, byEmail ? "We couldn't send the email. Check the address or try a text." : "We couldn't send the text. Try again, or get the code by email.");
+  }
+  res.json({ sent: true, channel: byEmail ? 'email' : 'sms', ...(demo() ? { demoCode: code } : {}) });
 }));
 
 function checkCode(phone, code) {
@@ -67,7 +80,7 @@ r.get('/terms', (_req, res) => res.json({ ...ACCOUNT_TERMS, sha256: ACCOUNT_HASH
 
 // Employer list for the sign-up form.
 r.get('/employers', wrap(async (_req, res) => {
-  const { rows } = await q('SELECT id, name FROM employers ORDER BY name');
+  const { rows } = await q('SELECT id, name FROM employers WHERE active ORDER BY name');
   res.json(rows);
 }));
 
@@ -102,7 +115,7 @@ r.post('/signup', wrap(async (req, res) => {
   let employerId = null;
   let employerOther = null;
   if (b.employerId) {
-    const { rows: [e] } = await q('SELECT id FROM employers WHERE id=$1', [Number(b.employerId)]);
+    const { rows: [e] } = await q('SELECT id FROM employers WHERE id=$1 AND active', [Number(b.employerId)]);
     if (!e) throw fail(400, 'Choose your employer');
     employerId = e.id;
   } else {

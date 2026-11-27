@@ -67,6 +67,9 @@ a.kpi { transition: transform 0.14s ease, border-color 0.18s ease; }
   padding: 12px 16px; border-bottom: 1px solid var(--line); transition: background-color 0.18s ease;
 }
 .tr.cols-collect { grid-template-columns: minmax(220px, 2fr) 1fr 1fr 2fr 32px; }
+.tr.cols-stores { grid-template-columns: minmax(220px, 2fr) 1.2fr 1fr 1fr 0.7fr 32px; }
+.tr.cols-employers { grid-template-columns: minmax(220px, 2fr) 1fr 1fr 1fr 32px; }
+.tr.dim, .row.dim { opacity: 0.55; }
 .stagger > .tr:last-child { border-bottom: 0; }
 .th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 10px 16px; }
 @media (hover: hover) { a.tr:hover { background: rgba(255, 255, 255, 0.035); } }
@@ -104,11 +107,11 @@ button.row:disabled { opacity: 0.6; }
 /* ---------- Smaller screens ---------- */
 @media (max-width: 900px) {
   .admin-grid { grid-template-columns: repeat(2, 1fr); }
-  .admin-cols { grid-template-columns: 1fr; gap: 0; }
+  .admin-cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
 /* Not enough room for logo, menu and name on one line: menu drops to its own row. */
-@media (max-width: 1080px) {
+@media (max-width: 1220px) {
   .admin-top { grid-template-columns: 1fr auto; row-gap: 10px; }
   .admin-top nav { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
@@ -121,7 +124,7 @@ button.row:disabled { opacity: 0.6; }
 
   /* Table rows become cards with labels. */
   .th { display: none; }
-  .tr, .tr.cols-collect { grid-template-columns: 1fr 1fr; row-gap: 10px; padding: 14px 16px; }
+  .tr, .tr.cols-collect, .tr.cols-stores, .tr.cols-employers { grid-template-columns: 1fr 1fr; row-gap: 10px; padding: 14px 16px; }
   .td-main { grid-column: 1 / -1; }
   .td-go { display: none; }
   [data-label]::before {
@@ -132,9 +135,9 @@ button.row:disabled { opacity: 0.6; }
   .inst-row > span:first-child { display: none; }
 }
 
-/* Phones: the menu becomes four equal tabs, icon over label, so all of them fit. */
+/* Phones: the menu becomes two rows of equal tabs, icon over label, so all of them fit. */
 @media (max-width: 560px) {
-  .admin-top nav { justify-self: stretch; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: 18px; }
+  .admin-top nav { justify-self: stretch; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 18px; }
   .admin .top-link { flex-direction: column; gap: 3px; padding: 7px 2px; border-radius: 14px; font-size: 12px; justify-content: center; }
 }
 
@@ -213,3 +216,67 @@ button.row:disabled { opacity: 0.6; }
 }
 .pct-input input::-webkit-outer-spin-button, .pct-input input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .pct-input input[type=number] { -moz-appearance: textfield; }
+
+/* ---------- Stores and employers ---------- */
+.admin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.admin-head .head-btn { margin-top: 30px; display: inline-flex; align-items: center; gap: 6px; }
+.store-dot { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex: none; color: #fff; font-weight: 800; font-size: 15px; }
+.store-dot.big { width: 64px; height: 64px; border-radius: 20px; font-size: 28px; }
+.row-icon.big { width: 64px; height: 64px; border-radius: 20px; flex: none; }
+.admin-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-grid.three .kpi-value { font-size: 22px; }
+.btn-line { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btn-line .btn-pill { display: inline-flex; align-items: center; gap: 5px; }
+.add-line { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; }
+.red-text { color: var(--red) !important; }
+.wide { width: 100%; height: 48px; }
+.partner-form { display: flex; flex-direction: column; gap: 14px; }
+.partner-form .btn-primary { margin-top: 4px; }
+.partner-form .error { margin: 0; min-height: 0; }
+.partner-form .pay-amount { font-size: 34px; font-weight: 700; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; min-height: 52px; align-items: center; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; transition: transform 0.12s ease; }
+.swatch.on { border-color: #fff; transform: scale(1.12); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4) inset; }
+.pw-line { display: flex; gap: 8px; align-items: center; }
+.pw-line .input { flex: 1; min-width: 0; }
+.creds .row-main small { order: -1; }
+.creds .row-main b { font-size: 17px; word-break: break-all; }
+.pay-store, .payroll { padding: 16px 18px 18px; }
+.pay-store > p { margin-bottom: 14px; line-height: 1.45; }
+.payroll-date { margin-bottom: 14px; }
+.date-input { width: 170px; height: 44px; flex: none; }
+.payroll-empty { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.payroll-list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.payroll-person { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; transition: opacity 0.2s; }
+.payroll-person input { width: 18px; height: 18px; accent-color: var(--violet-2); flex: none; }
+.payroll-person.off { opacity: 0.45; }
+.payroll-person .row-main small { line-height: 1.35; }
+.payroll-total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 0 4px; font-size: 15px; }
+.payroll-total b { font-size: 22px; }
+.payroll-how { margin-top: 10px; line-height: 1.5; }
+.settings-h2 { margin-top: 30px; }
+.setting-row.static { cursor: default; border-bottom: 1px solid var(--line); }
+.setting-row.static > .chip { flex: none; }
+.messaging { max-width: 720px; }
+.test-send .error, .test-send .ok-text { margin: 10px 0 0; min-height: 0; }
+.ok-text { color: var(--green); }
+@media (max-width: 760px) {
+  .admin-head .head-btn { margin-top: 22px; }
+  .admin-grid.three .kpi { padding: 14px; }
+}
+@media (max-width: 480px) {
+  .admin-head { flex-direction: column; gap: 0; }
+  .admin-head .head-btn { margin: 0 0 16px; }
+  .admin-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .admin-grid.three .kpi { padding: 12px 10px; }
+  .admin-grid.three .kpi-value { font-size: 16px; }
+  .payroll-date { flex-direction: column; align-items: stretch; }
+  .date-input { width: 100%; }
+}
+.logins-note { margin: -4px 0 12px; line-height: 1.45; }
+.logins-note a { color: #c9c2ff; word-break: break-all; }
+@media (max-width: 560px) {
+  .login-row { flex-wrap: wrap; }
+  .login-row .row-main { flex-basis: calc(100% - 54px); }
+  .login-row .agreement-actions { width: 100%; padding-left: 50px; }
+}

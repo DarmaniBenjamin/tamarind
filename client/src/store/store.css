@@ -1,0 +1,29 @@
+/* Store portal. Built on the admin portal's layout (admin.css) and the app's form styles. */
+.store-badge { background: rgba(47, 212, 122, 0.18); color: var(--green); }
+.store-login-note { margin-bottom: 6px; }
+.store-portal .admin-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+.store-name { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
+.store-name b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.store-name .store-dot { width: 28px; height: 28px; border-radius: 9px; font-size: 13px; }
+.store-cols { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+@media (min-width: 901px) { .store-cols .first-desktop { margin-top: 36px; } }
+.store-sale { padding: 20px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); }
+.store-sale .input { background: var(--surface-2); }
+.store-amount { height: 72px !important; font-size: 34px !important; font-weight: 700; }
+.store-result { border-radius: 16px; animation: up 0.25s; }
+.store-result.ok {
+  padding: 28px 22px; background: rgba(47, 212, 122, 0.12); border: 1px solid rgba(47, 212, 122, 0.3);
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
+}
+.store-result.ok h2 { font-size: 26px; }
+.store-result.ok .btn-primary { margin-top: 8px; }
+.store-result.ok p { line-height: 1.45; }
+.store-collect { font-size: 19px; }
+.store-collect b { font-size: 24px; color: var(--green); }
+.store-result.bad { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; background: rgba(255, 93, 108, 0.12); color: #ffd3d7; font-size: 15px; line-height: 1.4; }
+.store-result.bad svg { color: var(--red); flex: none; margin-top: 1px; }
+@media (max-width: 900px) { .store-cols { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .store-portal .admin-top { grid-template-columns: 1fr auto; }
+  .store-name { grid-row: 2; grid-column: 1 / -1; justify-content: flex-start; }
+}

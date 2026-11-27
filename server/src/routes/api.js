@@ -53,7 +53,7 @@ r.get('/config', (_req, res) => res.json({ demo: process.env.DEMO_MODE !== 'fals
 
 // Public: partner stores for the landing page (no login needed).
 r.get('/stores', wrap(async (_req, res) => {
-  const { rows } = await q('SELECT name, category, color FROM merchants ORDER BY id');
+  const { rows } = await q('SELECT name, category, color FROM merchants WHERE active ORDER BY id');
   res.json(rows);
 }));
 
@@ -102,7 +102,7 @@ r.get('/me', wrap(async (req, res) => {
 }));
 
 r.get('/merchants', wrap(async (_req, res) => {
-  const { rows } = await q('SELECT * FROM merchants ORDER BY id');
+  const { rows } = await q('SELECT id, name, category, offer, color FROM merchants WHERE active ORDER BY id');
   res.json(rows);
 }));
 

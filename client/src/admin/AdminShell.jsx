@@ -8,6 +8,8 @@ const LINKS = [
   ['/admin', 'home', 'Overview'],
   ['/admin/customers', 'account', 'Customers'],
   ['/admin/collections', 'clock', 'Collections'],
+  ['/admin/stores', 'store', 'Stores'],
+  ['/admin/employers', 'briefcase', 'Employers'],
   ['/admin/settings', 'gear', 'Settings'],
 ];
 
