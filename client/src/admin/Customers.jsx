@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { money } from '../api.js';
 import { Avatar, Icon, Skeleton } from '../ui.jsx';
 import { adminApi, statusChip } from './adminApi.js';
+import { useLive } from '../live.js';
 
 const FILTERS = [['', 'All'], ['pending', 'Pending'], ['approved', 'Approved'], ['frozen', 'Frozen'], ['closed', 'Declined']];
 
@@ -11,13 +12,15 @@ export default function Customers() {
   const status = params.get('status') || '';
   const [search, setSearch] = useState('');
   const [list, setList] = useState(null);
+  const [tick, setTick] = useState(0);
+  useLive(() => setTick((t) => t + 1)); // live updates: refetch with the current filter
 
   useEffect(() => {
     const t = setTimeout(() => {
       adminApi(`/customers?status=${status}&q=${encodeURIComponent(search)}`).then(setList).catch(() => setList([]));
     }, search ? 250 : 0); // wait until typing pauses
     return () => clearTimeout(t);
-  }, [status, search]);
+  }, [status, search, tick]);
 
   return (
     <>

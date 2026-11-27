@@ -7,6 +7,8 @@ import api from './routes/api.js';
 import sim from './routes/sim.js';
 import admin from './routes/admin.js';
 import signup from './routes/signup.js';
+import events from './routes/events.js';
+import documents from './routes/documents.js';
 import { tx } from './db.js';
 import { markLate } from './lib/loans.js';
 
@@ -16,6 +18,8 @@ app.use(express.json({ limit: '100kb' }));
 app.use('/api/sim', sim);
 app.use('/api/admin', admin); // must come before /api, which requires a customer login
 app.use('/api/auth', signup);
+app.use('/api/events', events);
+app.use('/api/me/documents', documents);
 app.use('/api', api);
 
 // Serve the built React app (client/dist) in production.

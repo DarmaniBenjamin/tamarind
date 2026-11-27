@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
-import { adminApi, dateTime, statusChip } from './adminApi.js';
+import { adminApi, adminSession, dateTime, statusChip } from './adminApi.js';
+import { useLive } from '../live.js';
 
 const ID_LABELS = { national_id: 'National ID', passport: 'Passport', drivers_licence: "Driver's licence" };
 
@@ -11,6 +12,23 @@ const suggestLimit = (incomeCents) => {
   if (!incomeCents) return 500;
   return Math.min(1500, Math.max(200, Math.round((incomeCents / 100) * 0.2 / 50) * 50));
 };
+
+const PHOTO_LABELS = { id_front: 'ID front', id_back: 'ID back', selfie: 'Selfie with ID' };
+
+// Photos need the admin login, so they're fetched with the token and shown from memory.
+function AuthImage({ docId, alt, className }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let url = '';
+    let alive = true;
+    fetch(`/api/admin/documents/${docId}`, { headers: { Authorization: `Bearer ${adminSession.token}` } })
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((b) => { url = URL.createObjectURL(b); if (alive) setSrc(url); })
+      .catch(() => {});
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [docId]);
+  return src ? <img src={src} alt={alt} className={className} /> : <span className={className + ' img-loading'}><Spinner /></span>;
+}
 
 const METHODS = [['cash', 'Cash at the office'], ['salary_deduction', 'Salary deduction'], ['bank_transfer', 'Bank transfer']];
 
@@ -23,12 +41,15 @@ export default function Customer() {
   const [busy, setBusy] = useState('');
   const [toast, setToast] = useState('');
   const [paying, setPaying] = useState(null); // installment being recorded
+  const [viewing, setViewing] = useState(null); // ID photo open full size
+  const [reason, setReason] = useState('');
 
   const load = () => adminApi(`/customers/${id}`).then((d) => {
     setC(d);
     setLimit(d.status === 'pending' ? String(suggestLimit(d.monthly_income_cents)) : String(d.credit_limit_cents / 100));
   }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLive((e) => { if (!e.userId || e.userId === Number(id)) load(); }); // live updates for this customer
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2500); };
   const run = async (key, fn, done) => {
@@ -42,6 +63,9 @@ export default function Customer() {
 
   const pending = c.status === 'pending';
   const closed = c.status === 'closed';
+  const latest = c.documents.filter((d) => d.latest);
+  const olderCount = c.documents.length - latest.length;
+  const hasId = latest.some((d) => d.kind === 'id_front') && latest.some((d) => d.kind === 'selfie');
 
   return (
     <>
@@ -58,9 +82,37 @@ export default function Customer() {
             </div>
           </div>
 
+          <h2 className="h2 app-head">Proof of ID</h2>
+          {latest.length ? (
+            <div className="id-photos">
+              {latest.map((d) => (
+                <button key={d.id} className="id-photo" onClick={() => setViewing(d)}>
+                  <AuthImage docId={d.id} alt={PHOTO_LABELS[d.kind]} className="id-photo-img" />
+                  <span>{PHOTO_LABELS[d.kind]}<small>{dateTime(d.created_at)}</small></span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="alert"><Icon name="clock" size={18} /><span>No ID photos yet. You can't approve until the customer uploads their ID front and a selfie.</span></div>
+          )}
+          {latest.length > 0 && !hasId && pending && (
+            <p className="muted small">Still missing: {['id_front', 'selfie'].filter((k) => !latest.some((d) => d.kind === k)).map((k) => PHOTO_LABELS[k]).join(' and ')}.</p>
+          )}
+          {olderCount > 0 && <p className="muted small">{olderCount} older photo{olderCount === 1 ? '' : 's'} kept on file.</p>}
+          {c.id_review_note && <div className="alert"><Icon name="clock" size={18} /><span><b>Waiting for new photos:</b> {c.id_review_note}</span></div>}
+          {pending && latest.length > 0 && !c.id_review_note && (
+            <form className="admin-form" onSubmit={(e) => {
+              e.preventDefault();
+              run('request', () => adminApi(`/customers/${id}/request-photos`, { method: 'POST', body: { reason } }).then(() => setReason('')), 'Customer asked for new photos');
+            }}>
+              <div className="phone-input"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Problem with the photos? e.g. ID is blurry" aria-label="Reason for new photos" /></div>
+              <button className="btn-pill" disabled={busy === 'request' || !reason.trim()}>{busy === 'request' ? <Spinner /> : 'Request new'}</button>
+            </form>
+          )}
+
           {c.id_type && (
             <>
-              <h2 className="h2 app-head">Application</h2>
+              <h2 className="h2">Application</h2>
               <div className="list-card app-details">
                 <div className="row"><div className="row-main"><small>Age</small><b>{c.age} · born {shortDate(c.date_of_birth)}</b></div></div>
                 <div className="row"><div className="row-main"><small>Parish</small><b>{c.parish}</b></div></div>
@@ -95,7 +147,8 @@ export default function Customer() {
                   <span>EC$</span>
                   <input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d.]/g, ''))} aria-label="Limit in EC$" />
                 </div>
-                <button className="btn-pill" disabled={busy === 'limit' || !limit}>
+                <button className="btn-pill" disabled={busy === 'limit' || !limit || (pending && (!hasId || !!c.id_review_note))}
+                  title={pending && !hasId ? 'Waiting for ID photos' : undefined}>
                   {busy === 'limit' ? <Spinner /> : pending ? 'Approve' : 'Save limit'}
                 </button>
               </form>
@@ -167,6 +220,15 @@ export default function Customer() {
           </div>
         </section>
       </div>
+
+      <Sheet open={!!viewing} onClose={() => setViewing(null)} title={viewing ? PHOTO_LABELS[viewing.kind] : ''}>
+        {viewing && (
+          <div className="id-viewer">
+            <AuthImage docId={viewing.id} alt={PHOTO_LABELS[viewing.kind]} className="id-viewer-img" />
+            <p className="muted small">Uploaded {dateTime(viewing.created_at)} · views are logged</p>
+          </div>
+        )}
+      </Sheet>
 
       <Sheet open={!!paying} onClose={() => setPaying(null)} title="Record a payment">
         {paying && (

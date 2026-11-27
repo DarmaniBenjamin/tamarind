@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, money, shortDate } from '../api.js';
-import { Avatar, CountUp, Icon, Sheet, Skeleton, TopBar, Wordmark } from '../ui.jsx';
+import { Avatar, CountUp, Icon, Sheet, Skeleton, Toast, TopBar, Wordmark } from '../ui.jsx';
+import { useLive } from '../live.js';
 
 // Shown instead of the money cards while an application is waiting or was declined.
 function ApplicationStatus({ me }) {
@@ -14,16 +15,23 @@ function ApplicationStatus({ me }) {
       </div>
     );
   }
+  const photosDone = me.idPhotos?.includes('id_front') && me.idPhotos?.includes('selfie') && !me.idReviewNote;
   return (
     <div className="status-card">
-      <span className="status-icon"><Icon name="clock" size={22} stroke={2.2} /></span>
-      <h2>We're reviewing your application</h2>
-      <p className="muted">Usually within one business day. We'll text you when it's done.</p>
+      <span className="status-icon"><Icon name={photosDone ? 'clock' : 'card'} size={22} stroke={2.2} /></span>
+      <h2>{photosDone ? "We're checking your ID" : 'Verify your ID to finish'}</h2>
+      <p className="muted">
+        {me.idReviewNote ? me.idReviewNote
+          : photosDone ? "Usually within one business day. This page updates as soon as you're approved."
+            : 'Add a photo of your ID and a selfie. We need them before you can use your card.'}
+      </p>
       <ol className="status-steps">
         <li className="done"><span><Icon name="check" size={14} stroke={3} /></span>Application sent{me.appliedAt ? ` · ${shortDate(me.appliedAt)}` : ''}</li>
-        <li className="now"><span />Review in progress</li>
+        <li className={photosDone ? 'done' : 'now'}><span>{photosDone && <Icon name="check" size={14} stroke={3} />}</span>ID photos {photosDone ? 'received' : 'needed'}</li>
+        <li className={photosDone ? 'now' : ''}><span />ID check</li>
         <li><span />Card ready to use</li>
       </ol>
+      {!photosDone && <Link to="/verify" className="btn-primary status-btn">{me.idReviewNote ? 'Take new photos' : 'Verify my ID'}</Link>}
     </div>
   );
 }
@@ -35,11 +43,20 @@ export default function Home() {
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState(null);
+  const [toast, setToast] = useState('');
 
+  const loadMe = () => api('/me').then(setMe).catch(() => {});
   useEffect(() => {
-    api('/me').then(setMe).catch(() => {});
+    loadMe();
     api('/merchants').then(setStores).catch(() => {});
   }, []);
+
+  // Live: refresh when anything changes on this account, and celebrate an approval.
+  useLive((e) => {
+    loadMe();
+    const msg = { customer_approved: "You're approved! Your card is ready.", id_photos_requested: 'We need new ID photos from you.', limit_changed: 'Your spending limit was updated.' }[e.action];
+    if (msg) { setToast(msg); setTimeout(() => setToast(''), 3500); }
+  });
 
   const month = new Date().toLocaleDateString('en-US', { month: 'long' });
   const hour = new Date().getHours();
@@ -138,6 +155,7 @@ export default function Home() {
           </div>
         )}
       </Sheet>
+      <Toast msg={toast} />
     </>
   );
 }

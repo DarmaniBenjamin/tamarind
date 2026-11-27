@@ -3,10 +3,13 @@ import { Link } from 'react-router-dom';
 import { money } from '../api.js';
 import { CountUp, Icon, Skeleton } from '../ui.jsx';
 import { actionLabel, adminApi, dateTime } from './adminApi.js';
+import { useLive } from '../live.js';
 
 export default function Overview() {
   const [d, setD] = useState(null);
-  useEffect(() => { adminApi('/overview').then(setD).catch(() => {}); }, []);
+  const load = () => adminApi('/overview').then(setD).catch(() => {});
+  useEffect(() => { load(); }, []);
+  useLive(load); // live updates
 
   if (!d) return <div className="admin-grid">{[1, 2, 3, 4].map((i) => <Skeleton key={i} h={110} />)}</div>;
 

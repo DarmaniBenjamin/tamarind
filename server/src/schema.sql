@@ -139,6 +139,19 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS monthly_income_cents INTEGER;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS employer_other TEXT;     -- when the employer isn't a partner
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agreed_terms_at TIMESTAMPTZ;
 
+-- Proof of ID photos. Never deleted: kept as a legal record.
+CREATE TABLE IF NOT EXISTS id_documents (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  kind        TEXT NOT NULL CHECK (kind IN ('id_front','id_back','selfie')),
+  filename    TEXT NOT NULL,
+  mime        TEXT NOT NULL,
+  bytes       INTEGER NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_docs_user ON id_documents(user_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_review_note TEXT;  -- set when staff ask for new photos
+
 CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_user ON authorizations(user_id);

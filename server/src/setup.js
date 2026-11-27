@@ -10,7 +10,7 @@ import { newCardNumber } from './lib/cards.js';
 const reset = process.argv.includes('--reset');
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, users,
+  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, users,
     merchants, employers, ledger_entries, audit_log, admins CASCADE`);
   console.log('Dropped all tables');
 }

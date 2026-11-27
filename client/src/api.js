@@ -24,6 +24,18 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
+// Upload one ID photo (raw image body).
+export async function uploadPhoto(kind, blob) {
+  const res = await fetch(`/api/me/documents/${kind}`, {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type || 'image/jpeg', Authorization: `Bearer ${session.token}` },
+    body: blob,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Upload failed. Try again.');
+  return data;
+}
+
 // Money is stored in cents. EC$ formatting.
 export const money = (cents, { whole = false } = {}) => {
   const v = (cents || 0) / 100;

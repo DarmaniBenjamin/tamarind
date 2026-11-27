@@ -45,6 +45,7 @@ r.get('/me', wrap(async (req, res) => {
     [req.userId]
   );
   const power = await purchasingPower({ query: q }, req.userId);
+  const { rows: docs } = await q('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [req.userId]);
   const { rows: [due] } = await q(
     `SELECT COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late' OR date_trunc('month', i.due_date) = date_trunc('month', CURRENT_DATE)),0)::int AS this_month,
             COUNT(*) FILTER (WHERE i.status='late')::int AS late
@@ -64,6 +65,8 @@ r.get('/me', wrap(async (req, res) => {
     employer: u.employer || u.employer_other,
     salaryDeduction: u.salary_deduction,
     appliedAt: u.created_at,
+    idPhotos: docs.map((d) => d.kind),
+    idReviewNote: u.id_review_note,
   });
 }));
 

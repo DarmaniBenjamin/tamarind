@@ -3,10 +3,13 @@ import { Link } from 'react-router-dom';
 import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Skeleton } from '../ui.jsx';
 import { adminApi } from './adminApi.js';
+import { useLive } from '../live.js';
 
 export default function Collections() {
   const [list, setList] = useState(null);
-  useEffect(() => { adminApi('/collections').then(setList).catch(() => setList([])); }, []);
+  const load = () => adminApi('/collections').then(setList).catch(() => setList([]));
+  useEffect(() => { load(); }, []);
+  useLive(load); // live updates
 
   const total = (list || []).reduce((s, i) => s + i.amount_cents, 0);
 

@@ -8,6 +8,9 @@ import { session } from './api.js';
 import { TopNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
 import Signup from './screens/Signup.jsx';
+import VerifyPage from './screens/IdPhotos.jsx';
+import { useEffect } from 'react';
+import { startLive, stopLive } from './live.js';
 import Home from './screens/Home.jsx';
 import Card from './screens/Card.jsx';
 import Manage from './screens/Manage.jsx';
@@ -23,6 +26,7 @@ import Collections from './admin/Collections.jsx';
 
 function AppShell() {
   const location = useLocation();
+  useEffect(() => { startLive(session.token); return stopLive; }, []); // live updates while the app is open
   if (!session.token) return <Navigate to="/login" replace />;
   return (
     <div className="app">
@@ -42,6 +46,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/verify" element={<VerifyPage />} />
         <Route path="/terminal" element={<Terminal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>

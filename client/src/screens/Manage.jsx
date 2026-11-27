@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 
@@ -49,6 +50,8 @@ export default function Manage() {
     } catch (e) { setToast(e.message); setTimeout(() => setToast(''), 2500); }
     setBusy(0);
   };
+
+  useLive(() => { load(); }); // live updates
 
   return (
     <>

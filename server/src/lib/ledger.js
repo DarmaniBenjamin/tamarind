@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { publish } from './events.js';
 
 // Post one balanced transaction to the ledger.
 // lines: [{ account, debit, credit }] in cents. Throws if debits != credits.
@@ -19,9 +20,27 @@ export async function post(client, lines, { refType, refId, memo } = {}) {
   return txnId;
 }
 
+// Every audited action is also sent as a live update (to the customer it concerns and to admins).
 export async function audit(client, actor, action, details) {
   await client.query(
     'INSERT INTO audit_log (actor, action, details) VALUES ($1,$2,$3)',
     [actor, action, details ? JSON.stringify(details) : null]
   );
+  // Logins and photo views are recorded but not broadcast (a view must not trigger reloads).
+  if (['login', 'admin_login', 'id_photo_viewed'].includes(action)) return;
+
+  let userId = details?.userId || (actor.startsWith('user:') ? Number(actor.slice(5)) : null);
+  if (!userId && details?.planId) {
+    const { rows: [p] } = await client.query('SELECT user_id FROM plans WHERE id=$1', [details.planId]);
+    userId = p?.user_id;
+  }
+  if (!userId && details?.installmentId) {
+    const { rows: [p] } = await client.query(
+      'SELECT p.user_id FROM installments i JOIN plans p ON p.id=i.plan_id WHERE i.id=$1', [details.installmentId]
+    );
+    userId = p?.user_id;
+  }
+  const event = { userId, action };
+  if (client.afterCommit) client.afterCommit.push(() => publish(event));
+  else publish(event);
 }

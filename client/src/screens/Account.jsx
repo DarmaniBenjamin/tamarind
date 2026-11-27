@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLive } from '../live.js';
 import { api, money, session } from '../api.js';
 import { Avatar, Icon, Skeleton, Toast, TopBar } from '../ui.jsx';
 
@@ -17,6 +18,8 @@ export default function Account() {
   };
 
   const logout = () => { session.token = null; nav('/login', { replace: true }); };
+
+  useLive(() => { api('/me').then(setMe).catch(() => {}); }); // live updates
 
   return (
     <>

@@ -6,6 +6,7 @@ import { signAdmin, requireAdmin } from '../auth.js';
 import { payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
 import { newCardNumber } from '../lib/cards.js';
+import { filePath } from '../lib/documents.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -73,7 +74,7 @@ r.get('/overview', wrap(async (_req, res) => {
        LEFT JOIN installments i ON i.id = (a.details->>'installmentId')::int
        LEFT JOIN plans ip ON ip.id = i.plan_id
        LEFT JOIN users iu ON iu.id = ip.user_id
-      WHERE a.action NOT IN ('login', 'admin_login')
+      WHERE a.action NOT IN ('login', 'admin_login', 'id_photo_viewed')
       ORDER BY a.id DESC LIMIT 12`
   );
   res.json({
@@ -118,7 +119,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
             COALESCE(e.name, u.employer_other) AS employer, (u.employer_id IS NOT NULL) AS partner_employer,
             u.date_of_birth, date_part('year', age(u.date_of_birth))::int AS age, u.parish, u.id_type,
             CASE WHEN u.id_number IS NULL THEN NULL ELSE '•••• ' || RIGHT(u.id_number, 4) END AS id_masked,
-            u.monthly_income_cents, u.agreed_terms_at
+            u.monthly_income_cents, u.agreed_terms_at, u.id_review_note
        FROM users u LEFT JOIN employers e ON e.id=u.employer_id WHERE u.id=$1`, [id]
   );
   if (!u) throw fail(404, 'Customer not found');
@@ -133,6 +134,11 @@ r.get('/customers/:id', wrap(async (req, res) => {
     `SELECT i.id, i.plan_id, i.seq, i.due_date, i.amount_cents, i.status, i.paid_at
        FROM installments i JOIN plans p ON p.id=i.plan_id WHERE p.user_id=$1 ORDER BY i.due_date, i.seq`, [id]
   );
+  const { rows: documents } = await q(
+    `SELECT id, kind, mime, bytes, created_at,
+            ROW_NUMBER() OVER (PARTITION BY kind ORDER BY id DESC) = 1 AS latest
+       FROM id_documents WHERE user_id=$1 ORDER BY kind, id DESC`, [id]
+  );
   const { rows: notes } = await q(
     `SELECT n.id, n.body, n.created_at, a.name AS author
        FROM customer_notes n LEFT JOIN admins a ON a.id=n.admin_id
@@ -143,6 +149,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
     card: card || null,
     owed: inst.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
     plans: plans.map((p) => ({ ...p, installments: inst.filter((i) => i.plan_id === p.id) })),
+    documents,
     notes,
   });
 }));
@@ -161,7 +168,13 @@ r.post('/customers/:id/approve', wrap(async (req, res) => {
   await tx(async (c) => {
     const { rows: [u] } = await c.query('SELECT status FROM users WHERE id=$1 FOR UPDATE', [id]);
     if (!u) throw fail(404, 'Customer not found');
-    await c.query(`UPDATE users SET status='approved', credit_limit_cents=$2 WHERE id=$1`, [id, limit]);
+    // Proof of ID is required before anyone can spend.
+    const { rows: kinds } = await c.query('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [id]);
+    const have = kinds.map((k) => k.kind);
+    if (!have.includes('id_front') || !have.includes('selfie')) {
+      throw fail(400, 'This customer has not uploaded their ID photo and selfie yet');
+    }
+    await c.query(`UPDATE users SET status='approved', credit_limit_cents=$2, id_review_note=NULL WHERE id=$1`, [id, limit]);
     const { rows: [card] } = await c.query('SELECT id FROM cards WHERE user_id=$1', [id]);
     if (!card) {
       const n = newCardNumber();
@@ -170,6 +183,28 @@ r.post('/customers/:id/approve', wrap(async (req, res) => {
     await audit(c, actor(req), 'customer_approved', { userId: id, limitCents: limit });
   });
   res.json({ ok: true });
+}));
+
+// Ask the customer to take new photos (blurry, doesn't match, expired ID...).
+r.post('/customers/:id/request-photos', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = String(req.body.reason || '').trim().slice(0, 300);
+  if (!reason) throw fail(400, 'Tell the customer what to fix');
+  await tx(async (c) => {
+    const { rowCount } = await c.query(`UPDATE users SET id_review_note=$2 WHERE id=$1 AND status='pending'`, [id, reason]);
+    if (!rowCount) throw fail(400, 'Only pending applications can be sent back');
+    await audit(c, actor(req), 'id_photos_requested', { userId: id, reason });
+  });
+  res.json({ ok: true });
+}));
+
+// Stream one ID photo to an admin. Never cached by the browser or proxies.
+r.get('/documents/:docId', wrap(async (req, res) => {
+  const { rows: [d] } = await q('SELECT * FROM id_documents WHERE id=$1', [Number(req.params.docId)]);
+  if (!d) throw fail(404, 'Photo not found');
+  await tx((c) => audit(c, actor(req), 'id_photo_viewed', { userId: d.user_id, documentId: d.id }));
+  res.set({ 'Content-Type': d.mime, 'Cache-Control': 'private, no-store' });
+  res.sendFile(filePath(d.filename));
 }));
 
 r.post('/customers/:id/decline', wrap(async (req, res) => {

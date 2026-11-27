@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, money, session } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
+import { IdPhotos } from './IdPhotos.jsx';
 
 const PARISHES = ['St. George', 'St. Andrew', 'St. David', 'St. Patrick', 'St. Mark', 'St. John', 'Carriacou & Petite Martinique'];
 const ID_TYPES = [['national_id', 'National ID'], ['passport', 'Passport'], ['drivers_licence', "Driver's licence"]];
-const STEPS = ['phone', 'code', 'about', 'id', 'work', 'passcode', 'review', 'done'];
+const STEPS = ['phone', 'code', 'about', 'id', 'work', 'passcode', 'review', 'photos', 'done'];
 const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
 
 const digits = (s) => String(s || '').replace(/\D/g, '');
@@ -87,6 +88,7 @@ export default function Signup() {
   const idx = STEPS.indexOf(step);
   const back = () => {
     if (step === 'passcode' && pass1.length === 4) { setPass1(''); setPass2(''); setError(''); return; }
+    if (step === 'photos') return; // application is already sent
     if (idx === 0 || (step === 'code' && startPhone)) return nav('/login');
     go(STEPS[idx - 1], 'back');
   };
@@ -168,7 +170,7 @@ export default function Signup() {
     });
     session.token = r.token;
     session.phone = tenDigits(f.phone);
-    go('done');
+    go('photos');
   });
 
   const partner = f.employerId && f.employerId !== 'other';
@@ -179,9 +181,9 @@ export default function Signup() {
     <div className="signup">
       {step !== 'done' && (
         <header className="signup-head">
-          <button className="icon-btn" onClick={back} aria-label="Back"><Icon name="back" /></button>
+          <button className="icon-btn" onClick={back} aria-label="Back" disabled={step === 'photos'} style={step === 'photos' ? { visibility: 'hidden' } : undefined}><Icon name="back" /></button>
           <div className="signup-progress" aria-hidden="true"><span style={{ width: `${Math.max(progress, 0.06) * 100}%` }} /></div>
-          <span className="muted small">{Math.min(idx + 1, 7)}/7</span>
+          <span className="muted small">{Math.min(idx + 1, 8)}/8</span>
         </header>
       )}
 
@@ -323,15 +325,17 @@ export default function Signup() {
                 {partner && f.salaryDeduction ? ' I allow my employer to deduct my payments from my salary.' : ''}</span>
             </label>
             {error && <p className="error">{error}</p>}
-            <button className="btn-primary" disabled={busy || !f.agree} onClick={submit}>{busy ? <Spinner /> : 'Send application'}</button>
+            <button className="btn-primary" disabled={busy || !f.agree} onClick={submit}>{busy ? <Spinner /> : 'Send and verify ID'}</button>
           </div>
         )}
+
+        {step === 'photos' && <IdPhotos onDone={() => go('done')} onSkip={() => go('done')} />}
 
         {step === 'done' && (
           <div className="signup-done">
             <span className="done-icon"><Icon name="check" size={40} stroke={2.6} /></span>
             <h1>Application sent</h1>
-            <p className="muted">Thanks, {f.firstName}. We'll review it and text you at +1 {prettyPhone(f.phone)}, usually within one business day.</p>
+            <p className="muted">Thanks, {f.firstName}. Once we've checked your ID we'll text you at +1 {prettyPhone(f.phone)}, usually within one business day.</p>
             <button className="btn-primary" onClick={() => nav('/', { replace: true })}>Go to the app</button>
             <div className="done-brand"><Wordmark size={18} /></div>
           </div>

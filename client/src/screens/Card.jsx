@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, Icon, Skeleton, Toast, TopBar, Wordmark } from '../ui.jsx';
 
@@ -27,6 +28,8 @@ export default function Card() {
   };
 
   const frozen = card?.status === 'frozen';
+
+  useLive(() => { load(); api('/transactions').then(setTxns).catch(() => {}); }); // live updates
 
   return (
     <>
