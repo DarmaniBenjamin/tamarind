@@ -114,24 +114,24 @@ export function TabBar() {
   );
 }
 
-// Left sidebar: desktop.
-export function SideNav() {
+// Top navigation bar: desktop. Logo left, menu centred, demo link right.
+export function TopNav() {
   return (
-    <aside className="sidenav" aria-label="Main">
-      <div className="sidenav-brand"><Wordmark size={28} /></div>
-      <nav>
+    <header className="topnav">
+      <div className="topnav-brand"><Wordmark size={24} /></div>
+      <nav aria-label="Main">
         {TABS.map(([to, icon, label]) => (
-          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'side-link' + (isActive ? ' active' : '')}>
-            <Icon name={icon} size={20} />
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'top-link' + (isActive ? ' active' : '')}>
+            <Icon name={icon} size={18} />
             <span>{label}</span>
           </NavLink>
         ))}
       </nav>
-      <a className="side-link side-demo" href="/terminal" target="_blank" rel="noreferrer">
-        <Icon name="store" size={20} />
+      <a className="top-link topnav-demo" href="/terminal" target="_blank" rel="noreferrer">
+        <Icon name="store" size={18} />
         <span>Store terminal</span>
       </a>
-    </aside>
+    </header>
   );
 }
 

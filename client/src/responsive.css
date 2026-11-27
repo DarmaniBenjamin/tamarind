@@ -1,8 +1,8 @@
 /* Responsive layout.
    Phone (under 640px) is the base design in styles.css.
-   Tablet: 640px and up. Desktop: 1024px and up (sidebar instead of tab bar). */
+   Tablet: 640px and up. Desktop: 1024px and up (centred top menu instead of tab bar). */
 
-.sidenav { display: none; }
+.topnav { display: none; }
 .only-desktop { display: none !important; }
 .spacer.only-pointer { visibility: hidden; font-size: 13px; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
@@ -61,30 +61,31 @@
 
 /* ---------------- Desktop ---------------- */
 @media (min-width: 1024px) {
-  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
   .only-desktop { display: block !important; }
   .only-mobile { display: none !important; }
   .tabbar { display: none; }
 
-  .sidenav {
-    display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100dvh;
-    padding: 28px 16px; border-right: 1px solid var(--line); background: rgba(13, 12, 29, 0.6);
-    backdrop-filter: blur(12px);
+  /* Sticky top bar: logo left, menu centred, demo link right. */
+  .topnav {
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+    position: sticky; top: 0; z-index: 30; padding: 14px 40px;
+    background: rgba(13, 12, 29, 0.72); backdrop-filter: blur(16px); border-bottom: 1px solid var(--line);
   }
-  .sidenav-brand { padding: 4px 12px 28px; }
-  .sidenav nav { display: flex; flex-direction: column; gap: 4px; }
-  .side-link {
-    display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px;
-    color: var(--muted); font-weight: 500;
+  .topnav nav {
+    display: flex; gap: 4px; padding: 4px; border-radius: 99px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
   }
-  .side-link.active { background: rgba(108, 92, 245, 0.18); color: #fff; }
-  .side-link.active svg { color: var(--violet-2); }
-  .side-demo { margin-top: auto; border: 1px dashed var(--line); }
+  .top-link {
+    display: flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 99px;
+    color: var(--muted); font-weight: 500; font-size: 15px;
+  }
+  .top-link.active, .top-link.active:hover { background: #fff; color: #14132a; font-weight: 600; }
+  .topnav-demo { justify-self: end; border: 1px dashed var(--line); padding: 8px 14px; font-size: 14px; }
 
-  .screen { max-width: 1120px; width: 100%; padding: 8px 40px 56px; }
-  .topbar { padding: 32px 16px 18px; }
+  .screen { max-width: 1120px; width: 100%; margin: 0 auto; padding: 8px 40px 56px; }
+  .topbar { padding: 28px 16px 18px; }
   .topbar h1 { font-size: 28px; }
-  .page-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; padding: 32px 16px 18px; }
+  .page-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; padding: 28px 16px 18px; }
   .tabs-head { padding: 0 16px; margin: 0 16px; }
 
   .hero-amount { font-size: 44px; }
@@ -93,10 +94,10 @@
   /* Two columns: left is the main item, right is the list. */
   .split { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 32px; align-items: start; }
   .pad.split { padding: 0 16px; }
-  .split > .pad { padding: 0; margin-left: 16px; position: sticky; top: 24px; }
+  .split > .pad { padding: 0; margin-left: 16px; position: sticky; top: 96px; }
   .split > .panel { padding: 0 16px 0 0; margin: 0; }
   .split .h2:first-child, .split .first-desktop { margin-top: 0; }
   .split > section > .h2:first-child { margin-top: 0; }
 
-  .toast { bottom: 32px; left: calc(50% + 124px); }
+  .toast { bottom: 32px; }
 }

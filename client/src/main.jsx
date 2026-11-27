@@ -5,7 +5,7 @@ import './styles.css';
 import './responsive.css';
 import './motion.css';
 import { session } from './api.js';
-import { SideNav, TabBar } from './ui.jsx';
+import { TopNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Card from './screens/Card.jsx';
@@ -18,7 +18,7 @@ function AppShell() {
   if (!session.token) return <Navigate to="/login" replace />;
   return (
     <div className="app">
-      <SideNav />
+      <TopNav />
       <main className="screen">
         {/* key makes each screen play its entrance animation */}
         <div className="page" key={location.pathname}><Outlet /></div>
