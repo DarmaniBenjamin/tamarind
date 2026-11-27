@@ -8,10 +8,10 @@ import './landing.css';
 const FALLBACK_STORES = ['Island Electronics', 'Spice Basket Market', 'Carenage Threads', 'Grand Anse Hardware',
   'Bay Pharmacy', 'Phone Hub GND', 'Levera Sports', 'Belmont Furniture'].map((name) => ({ name }));
 
-const STEPS = [
+const steps = (cfg) => [
   ['Apply in minutes', 'Tell us about you and your job, then add a photo of your ID. No paperwork, no office visit.'],
   ['Get your card', 'Once your ID is verified, read and sign your agreement and your Tamarind Card is ready to use.'],
-  ['Shop and pay in 4', 'Pay 25% at the till, then the rest in 3 payments every two weeks, interest-free. Bigger purchase? Spread it over up to 24 months.'],
+  ['Shop and pay in 4', `Pay 25% at the till, then the rest in 3 payments every two weeks, interest-free.${cfg.enabled ? ' Bigger purchase? Spread it over up to 24 months.' : ''}`],
 ];
 
 const FEATURES = [
@@ -21,9 +21,13 @@ const FEATURES = [
   ['eye', 'Verified and secure', 'Every account is ID-checked, which keeps fraud out and your account safe.'],
 ];
 
-const FAQ = [
-  ['Is there any interest?', 'Not on Pay in 4: you repay the price you paid at the store, split into four parts, with no hidden fees. Monthly plans on bigger purchases do have interest, and you see the exact amount before you agree.'],
-  ['Can I pay over a longer time?', 'Yes. Within 7 days of a purchase of EC$500 or more, you can switch it to monthly payments from the app: 3 or 6 months from EC$500, 12 months from EC$1,000, and 18 or 24 months from EC$2,000.'],
+const faq = (cfg) => [
+  ['Is there any interest?', !cfg.enabled
+    ? 'No. You repay the price you paid at the store, split into four parts. There are no hidden fees.'
+    : cfg.monthlyRatePct > 0
+      ? 'Not on Pay in 4: you repay the price you paid at the store, split into four parts, with no hidden fees. Monthly plans on bigger purchases have interest, and you see the exact amount before you agree.'
+      : 'No. Pay in 4 and monthly plans are both interest-free right now. If interest ever applies to a plan, you see the exact amount before you agree.'],
+  ...(cfg.enabled ? [['Can I pay over a longer time?', 'Yes. Within 7 days of a purchase of EC$500 or more, you can switch it to monthly payments from the app: 3 or 6 months from EC$500, 12 months from EC$1,000, and 18 or 24 months from EC$2,000.']] : []),
   ['Who can apply?', 'Adults living and working in Grenada with a valid ID. Your limit depends on your income and payment history.'],
   ['How do payments work?', 'You pay 25% when you buy, then three equal payments every 14 days. If your employer is a partner, they come straight out of your pay.'],
   ['What if I miss a payment?', 'Your card is paused until the overdue payment is made, and we will contact you to sort it out. Paying on time keeps your limit growing.'],
@@ -83,20 +87,19 @@ function TiltCard() {
   );
 }
 
-// Same maths as the server (lib/longplans.js).
-const FALLBACK_TERMS = { monthlyRatePct: 1, terms: [3, 6, 12, 18, 24].map((m) => ({ months: m, minCents: m >= 18 ? 200000 : m >= 12 ? 100000 : 50000 })) };
+// Same maths as the server (lib/longplans.js). Used until /api/plan-terms answers.
+const FALLBACK_TERMS = { enabled: true, monthlyRatePct: 0, terms: [3, 6, 12, 18, 24].map((m) => ({ months: m, minCents: m >= 18 ? 200000 : m >= 12 ? 100000 : 50000 })) };
 function monthly(financed, months, ratePct) {
   const interest = Math.round(financed * (ratePct / 100) * months);
   const total = financed + interest;
   return { interest, total, each: Math.floor(total / months) };
 }
 
-function Calculator() {
+function Calculator({ cfg }) {
   const [amount, setAmount] = useState(600);
   const [mode, setMode] = useState('pay4');
-  const [cfg, setCfg] = useState(FALLBACK_TERMS);
   const [months, setMonths] = useState(6);
-  useEffect(() => { fetch('/api/plan-terms').then((r) => (r.ok ? r.json() : Promise.reject())).then(setCfg).catch(() => {}); }, []);
+  const monthlyMode = cfg.enabled && mode === 'monthly';
 
   const cents = amount * 100;
   const down = Math.round(cents * 0.25);
@@ -115,10 +118,12 @@ function Calculator() {
 
   return (
     <div className="lp-calc">
-      <div className="lp-mode" role="tablist" aria-label="Plan type">
-        <button role="tab" aria-selected={mode === 'pay4'} className={mode === 'pay4' ? 'on' : ''} onClick={() => setMode('pay4')}>Pay in 4</button>
-        <button role="tab" aria-selected={mode === 'monthly'} className={mode === 'monthly' ? 'on' : ''} onClick={() => setMode('monthly')}>Monthly</button>
-      </div>
+      {cfg.enabled && (
+        <div className="lp-mode" role="tablist" aria-label="Plan type">
+          <button role="tab" aria-selected={!monthlyMode} className={!monthlyMode ? 'on' : ''} onClick={() => setMode('pay4')}>Pay in 4</button>
+          <button role="tab" aria-selected={monthlyMode} className={monthlyMode ? 'on' : ''} onClick={() => setMode('monthly')}>Monthly</button>
+        </div>
+      )}
       <div className="lp-calc-top">
         <label htmlFor="lp-amount">If you spend</label>
         <output htmlFor="lp-amount" className="lp-calc-amount">{money(cents, { whole: true })}</output>
@@ -127,7 +132,7 @@ function Calculator() {
         onChange={(e) => setAmount(Number(e.target.value))} style={{ '--pct': `${pct}%` }} />
       <div className="lp-calc-range"><span>EC$50</span><span>EC$5,000</span></div>
 
-      {mode === 'pay4' ? (
+      {!monthlyMode ? (
         <>
           <ol className="lp-calc-plan">
             {payments.map((p, i) => (
@@ -151,7 +156,7 @@ function Calculator() {
           {m ? (
             <div className="lp-monthly">
               <div><b>{money(m.each)}</b><span>a month for {term.months} months</span></div>
-              <p>{money(down)} today, then {money(rest)} over {term.months} months. Interest {money(m.interest)}, total {money(down + m.total)}.</p>
+              <p>{money(down)} today, then {money(rest)} over {term.months} months. {m.interest > 0 ? `Interest ${money(m.interest)}, total ${money(down + m.total)}.` : 'No interest.'}</p>
             </div>
           ) : (
             <p className="lp-monthly-empty">Monthly plans start at {money(cfg.terms[0].minCents, { whole: true })}. Slide up to see them.</p>
@@ -167,9 +172,11 @@ export default function Landing() {
   useReveal();
   const loggedIn = !!session.token;
   const [stores, setStores] = useState(FALLBACK_STORES);
+  const [cfg, setCfg] = useState(FALLBACK_TERMS); // monthly plans on/off and rate, from the admin Settings page
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    fetch('/api/plan-terms').then((r) => (r.ok ? r.json() : Promise.reject())).then(setCfg).catch(() => {});
     fetch('/api/stores').then((r) => (r.ok ? r.json() : Promise.reject())).then((s) => s.length && setStores(s)).catch(() => {});
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
@@ -218,7 +225,7 @@ export default function Landing() {
           </div>
           <ul className="lp-trust">
             <li><Icon name="check" size={15} stroke={2.6} /> Pay in 4 interest-free</li>
-            <li><Icon name="check" size={15} stroke={2.6} /> Up to 24 months</li>
+            <li><Icon name="check" size={15} stroke={2.6} /> {cfg.enabled ? 'Up to 24 months' : 'No hidden fees'}</li>
             <li><Icon name="check" size={15} stroke={2.6} /> Apply in minutes</li>
           </ul>
         </div>
@@ -244,7 +251,7 @@ export default function Landing() {
           <h2>From sign-up to shopping in three steps</h2>
         </div>
         <div className="lp-steps">
-          {STEPS.map(([t, d], i) => (
+          {steps(cfg).map(([t, d], i) => (
             <div key={t} className="lp-step lp-reveal" style={{ '--d': `${i * 90}ms` }}>
               <span className="lp-step-n">{i + 1}</span>
               <h3>{t}</h3>
@@ -258,9 +265,9 @@ export default function Landing() {
         <div className="lp-head left lp-reveal">
           <span className="lp-kicker">See your plan</span>
           <h2>Know exactly what you will pay, and when</h2>
-          <p className="lp-sub">Slide to any amount. Pay in 4 is a quarter today and three payments two weeks apart, with no interest. On bigger purchases, spread it monthly. What you see is what you pay.</p>
+          <p className="lp-sub">Slide to any amount. Pay in 4 is a quarter today and three payments two weeks apart, with no interest.{cfg.enabled ? ' On bigger purchases, spread it monthly.' : ''} What you see is what you pay.</p>
         </div>
-        <div className="lp-reveal" style={{ '--d': '120ms' }}><Calculator /></div>
+        <div className="lp-reveal" style={{ '--d': '120ms' }}><Calculator cfg={cfg} /></div>
       </section>
 
       <section className="lp-section lp-wrap">
@@ -285,7 +292,7 @@ export default function Landing() {
           <h2>Questions, answered</h2>
         </div>
         <div className="lp-faq lp-reveal">
-          {FAQ.map(([qn, a]) => (
+          {faq(cfg).map(([qn, a]) => (
             <details key={qn}>
               <summary>{qn}<Icon name="chevron" size={18} /></summary>
               <p>{a}</p>

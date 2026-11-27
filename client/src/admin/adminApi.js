@@ -41,6 +41,7 @@ const ACTIONS = {
   agreement_accepted: 'Agreement signed, card issued',
   terms_accepted: 'Account terms signed',
   plan_extended: 'Switched to monthly payments',
+  settings_changed: 'Settings changed',
   id_verified: 'ID verified',
   account_blocked: 'Account blocked',
   account_unblocked: 'Account unblocked',

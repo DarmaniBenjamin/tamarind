@@ -7,7 +7,8 @@ import { audit, post } from '../lib/ledger.js';
 import { newCardNumber } from '../lib/cards.js';
 import { DOCS, checkSignature, recordSignature, signedText, normName } from '../lib/agreement.js';
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
-import { eligibility, quote, schedule, planAgreement, todayInGrenada, TERMS, monthlyRatePct, CONVERT_DAYS } from '../lib/longplans.js';
+import { eligibility, quote, schedule, planAgreement, todayInGrenada, TERMS, CONVERT_DAYS } from '../lib/longplans.js';
+import { getSettings, effectiveRate } from '../lib/settings.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -42,7 +43,10 @@ r.post('/auth/login', wrap(async (req, res) => {
 }));
 
 // Public: monthly plan terms, for the landing page calculator.
-r.get('/plan-terms', (_req, res) => res.json({ monthlyRatePct: monthlyRatePct(), terms: TERMS, convertDays: CONVERT_DAYS }));
+r.get('/plan-terms', wrap(async (_req, res) => {
+  const s = await getSettings();
+  res.json({ enabled: s.monthlyPlansEnabled, monthlyRatePct: effectiveRate(s), terms: TERMS, convertDays: CONVERT_DAYS });
+}));
 
 // Public: partner stores for the landing page (no login needed).
 r.get('/stores', wrap(async (_req, res) => {
@@ -201,6 +205,7 @@ r.get('/transactions', wrap(async (req, res) => {
 
 // ---- Plans & payments ----
 r.get('/plans', wrap(async (req, res) => {
+  const settings = await getSettings();
   const { rows: plans } = await q(
     `SELECT p.*, m.name AS merchant, m.color FROM plans p JOIN merchants m ON m.id=p.merchant_id
       WHERE p.user_id=$1 ORDER BY p.created_at DESC, p.id DESC`, [req.userId]
@@ -222,7 +227,7 @@ r.get('/plans', wrap(async (req, res) => {
       status: p.status,
       termMonths: p.term_months,                  // null for Pay in 4
       interest: p.interest_cents,
-      canExtend: eligibility({ ...p, installments: items }).eligible,
+      canExtend: eligibility({ ...p, installments: items }, settings).eligible,
       createdAt: p.created_at,
       totalPayments: items.length + 1,            // + the down payment
       paidPayments: paid + 1,
@@ -246,25 +251,26 @@ async function loadPlan(client, planId, userId, lock = false) {
 }
 const financed = (plan) => plan.installments.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0);
 
-function offer(plan, months) {
-  const e = eligibility(plan);
+function offer(plan, months, settings) {
+  const e = eligibility(plan, settings);
   if (!e.eligible) throw Object.assign(new Error(e.reason), { status: 400 });
   if (!e.terms.some((t) => t.months === months)) throw Object.assign(new Error('That plan length is not available for this purchase'), { status: 400 });
-  const q = quote(financed(plan), months);
+  const q = quote(financed(plan), months, effectiveRate(settings));
   const rows = schedule(q, todayInGrenada());
   return { q, rows, ...planAgreement({ plan, merchant: plan.merchant, q, rows }) };
 }
 
 r.get('/plans/:id/extend', wrap(async (req, res) => {
   const plan = await loadPlan({ query: q }, Number(req.params.id), req.userId);
-  const e = eligibility(plan);
+  const settings = await getSettings();
+  const e = eligibility(plan, settings);
   if (!e.eligible) return res.json({ eligible: false, reason: e.reason });
   const start = todayInGrenada();
   res.json({
     eligible: true,
     financedCents: financed(plan),
     options: e.terms.map((t) => {
-      const qt = quote(financed(plan), t.months);
+      const qt = quote(financed(plan), t.months, effectiveRate(settings));
       const rows = schedule(qt, start);
       return { ...qt, firstDue: rows[0].dueDate, lastDue: rows[rows.length - 1].dueDate };
     }),
@@ -273,7 +279,7 @@ r.get('/plans/:id/extend', wrap(async (req, res) => {
 
 r.get('/plans/:id/extend/:months', wrap(async (req, res) => {
   const plan = await loadPlan({ query: q }, Number(req.params.id), req.userId);
-  const { q: qt, rows, doc, hash } = offer(plan, Number(req.params.months));
+  const { q: qt, rows, doc, hash } = offer(plan, Number(req.params.months), await getSettings());
   res.json({ ...doc, sha256: hash, quote: qt, schedule: rows });
 }));
 
@@ -282,7 +288,7 @@ r.post('/plans/:id/extend', wrap(async (req, res) => {
   await tx(async (c) => {
     const plan = await loadPlan(c, Number(req.params.id), req.userId, true);
     const { rows: [u] } = await c.query('SELECT full_name FROM users WHERE id=$1', [req.userId]);
-    const { q: qt, rows, doc, hash } = offer(plan, months);
+    const { q: qt, rows, doc, hash } = offer(plan, months, await getSettings(c));
     if (req.body.sha256 !== hash) throw Object.assign(new Error('The plan details changed. Please review them again.'), { status: 409 });
     if (!req.body.read) throw Object.assign(new Error('Please read the whole agreement first'), { status: 400 });
     if (normName(req.body.signature) !== normName(u.full_name)) {

@@ -220,3 +220,11 @@ ALTER TABLE plans ADD COLUMN IF NOT EXISTS interest_cents INTEGER NOT NULL DEFAU
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS monthly_rate_pct NUMERIC(5,2);
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS converted_at TIMESTAMPTZ;
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS plan_agreement_id INTEGER REFERENCES agreements(id);
+
+-- Business settings from the admin Settings page (interest on/off, rate, store fee...).
+CREATE TABLE IF NOT EXISTS settings (
+  key        TEXT PRIMARY KEY,
+  value      JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by TEXT
+);

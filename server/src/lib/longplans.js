@@ -4,8 +4,8 @@
 // still owed after the down payment, charged for each month of the plan (no compounding).
 import { createHash } from 'node:crypto';
 
-// Monthly interest rate, in percent. 1 means 1% of the financed amount per month.
-export const monthlyRatePct = () => Number(process.env.LONG_PLAN_MONTHLY_RATE || 1);
+// The interest rate and whether monthly plans are offered come from the admin Settings page
+// (lib/settings.js). A rate of 0 means the plan is interest-free.
 export const CONVERT_DAYS = 7;
 
 // Which terms are offered, and the smallest purchase (in cents) each needs.
@@ -18,7 +18,7 @@ export const TERMS = [
 ];
 
 // Same maths as the landing page calculator. The last payment absorbs rounding.
-export function quote(financedCents, months, ratePct = monthlyRatePct()) {
+export function quote(financedCents, months, ratePct) {
   const interest = Math.round(financedCents * (ratePct / 100) * months);
   const total = financedCents + interest;
   const each = Math.floor(total / months);
@@ -60,8 +60,9 @@ export function schedule(q, start = todayInGrenada()) {
   }));
 }
 
-// Can this plan be switched to monthly payments? plan includes installments.
-export function eligibility(plan) {
+// Can this plan be switched to monthly payments? plan includes installments; settings from getSettings().
+export function eligibility(plan, settings) {
+  if (!settings.monthlyPlansEnabled) return { eligible: false, reason: 'Monthly plans are not available right now.' };
   if (plan.term_months) return { eligible: false, reason: 'This purchase is already on a monthly plan.' };
   if (plan.status !== 'active') return { eligible: false, reason: 'Only active plans can be switched.' };
   const ageDays = (Date.now() - new Date(plan.created_at).getTime()) / 86400e3;
@@ -91,16 +92,20 @@ export function planAgreement({ plan, merchant, q, rows }) {
       },
       {
         heading: '2. Interest',
-        body: [
+        body: q.interestCents > 0 ? [
           `Interest is ${q.ratePct}% of ${money(q.financedCents)} for each month of the plan, which is ${money(q.interestCents)} in total. It is fixed when you sign and does not compound or change.`,
           `The yearly rate (APR) of this plan is about ${q.aprPct}%.`,
+        ] : [
+          'This plan has no interest. You repay exactly the amount you are paying over time, and that will not change.',
         ],
       },
       {
         heading: '3. What you will pay',
         body: [
           `${q.months} monthly payments of ${money(q.monthlyCents)}${q.lastCents !== q.monthlyCents ? ` (the last one is ${money(q.lastCents)})` : ''}.`,
-          `Total you will repay from today: ${money(q.totalCents)} (${money(q.financedCents)} plus ${money(q.interestCents)} interest).`,
+          q.interestCents > 0
+            ? `Total you will repay from today: ${money(q.totalCents)} (${money(q.financedCents)} plus ${money(q.interestCents)} interest).`
+            : `Total you will repay from today: ${money(q.totalCents)}.`,
           `First payment: ${day(rows[0].dueDate)}. Last payment: ${day(rows[rows.length - 1].dueDate)}.`,
         ],
       },

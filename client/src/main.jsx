@@ -25,6 +25,7 @@ import Overview from './admin/Overview.jsx';
 import Customers from './admin/Customers.jsx';
 import Customer from './admin/Customer.jsx';
 import Collections from './admin/Collections.jsx';
+import Settings from './admin/Settings.jsx';
 
 function AppShell() {
   const location = useLocation();
@@ -60,6 +61,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="customers" element={<Customers />} />
           <Route path="customers/:id" element={<Customer />} />
           <Route path="collections" element={<Collections />} />
+          <Route path="settings" element={<Settings />} />
         </Route>
         <Route element={<AppShell />}>
           <Route path="/" element={<Home />} />

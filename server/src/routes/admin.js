@@ -8,6 +8,7 @@ import { audit } from '../lib/ledger.js';
 import { filePath, removeFile } from '../lib/documents.js';
 import { DOCS, signedText } from '../lib/agreement.js';
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
+import { LIMITS, getSettings } from '../lib/settings.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -257,6 +258,58 @@ r.patch('/customers/:id', wrap(async (req, res) => {
     }
   });
   res.json({ ok: true });
+}));
+
+// ---- Business settings: interest on/off, interest rate, store fee ----
+// Changes apply to new plans and purchases only. Signed plans keep the terms in their agreement.
+r.get('/settings', wrap(async (_req, res) => {
+  const settings = await getSettings();
+  const { rows: [earned] } = await q(
+    `SELECT COALESCE(SUM(credit_cents - debit_cents) FILTER (WHERE account='revenue:merchant_fees'), 0)::int AS merchant_fees,
+            COALESCE(SUM(credit_cents - debit_cents) FILTER (WHERE account='revenue:interest'), 0)::int AS interest
+       FROM ledger_entries WHERE account LIKE 'revenue:%'`
+  );
+  const { rows: [plans] } = await q(
+    `SELECT COUNT(*) FILTER (WHERE term_months IS NOT NULL)::int AS monthly,
+            COUNT(*) FILTER (WHERE term_months IS NOT NULL AND interest_cents > 0)::int AS with_interest
+       FROM plans`
+  );
+  res.json({ settings, limits: LIMITS, earned, plans });
+}));
+
+r.put('/settings', wrap(async (req, res) => {
+  const b = req.body || {};
+  const next = {};
+  for (const key of ['monthlyPlansEnabled', 'interestEnabled']) {
+    if (key in b) {
+      if (typeof b[key] !== 'boolean') throw fail(400, 'Invalid setting');
+      next[key] = b[key];
+    }
+  }
+  for (const [key, label] of [['monthlyRatePct', 'Interest rate'], ['merchantFeePct', 'Store fee']]) {
+    if (key in b) {
+      const v = Math.round(Number(b[key]) * 100) / 100;
+      const [min, max] = LIMITS[key];
+      if (!Number.isFinite(v) || v < min || v > max) throw fail(400, `${label} must be between ${min}% and ${max}%`);
+      next[key] = v;
+    }
+  }
+  if (!Object.keys(next).length) throw fail(400, 'Nothing to save');
+  await tx(async (c) => {
+    const before = await getSettings(c);
+    const changes = {};
+    for (const [key, value] of Object.entries(next)) {
+      if (before[key] === value) continue;
+      await c.query(
+        `INSERT INTO settings (key, value, updated_at, updated_by) VALUES ($1, $2, now(), $3)
+         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by`,
+        [key, JSON.stringify(value), actor(req)]
+      );
+      changes[key] = { from: before[key], to: value };
+    }
+    if (Object.keys(changes).length) await audit(c, actor(req), 'settings_changed', { changes });
+  });
+  res.json({ ok: true, settings: await getSettings() });
 }));
 
 // ---- Signed agreements: view and download. Every view is logged. ----

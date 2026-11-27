@@ -1,10 +1,9 @@
+import { getSettings } from './settings.js';
 import { post, audit } from './ledger.js';
 
 export const DOWN_PAYMENT_PCT = 25;   // paid at the till
 export const INSTALLMENTS = 3;        // then 3 more payments ("pay in 4")
 export const DAYS_BETWEEN = 14;       // every 2 weeks (lines up with biweekly paydays)
-
-const feePct = () => Number(process.env.MERCHANT_FEE_PERCENT || 5);
 
 function addDays(date, days) {
   const d = new Date(date);
@@ -75,7 +74,8 @@ export async function authorize(client, { cardNumber, merchantId, amountCents })
 
   // Approved: create the plan and its schedule.
   const { down, rows } = buildSchedule(amountCents);
-  const fee = Math.round((amountCents * feePct()) / 100);
+  const { merchantFeePct } = await getSettings(client); // set on the admin Settings page
+  const fee = Math.round((amountCents * Number(merchantFeePct)) / 100);
   const { rows: [plan] } = await client.query(
     `INSERT INTO plans (user_id, merchant_id, amount_cents, down_payment_cents, installments, merchant_fee_cents)
      VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,

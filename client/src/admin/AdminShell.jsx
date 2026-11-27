@@ -8,6 +8,7 @@ const LINKS = [
   ['/admin', 'home', 'Overview'],
   ['/admin/customers', 'account', 'Customers'],
   ['/admin/collections', 'clock', 'Collections'],
+  ['/admin/settings', 'gear', 'Settings'],
 ];
 
 export default function AdminShell() {

@@ -15,7 +15,7 @@ const reset = process.argv.includes('--reset');
 
 if (reset) {
   await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, agreements, users,
-    merchants, employers, ledger_entries, audit_log, admins CASCADE`);
+    merchants, employers, ledger_entries, audit_log, admins, settings CASCADE`);
   console.log('Dropped all tables');
 }
 await pool.query(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));

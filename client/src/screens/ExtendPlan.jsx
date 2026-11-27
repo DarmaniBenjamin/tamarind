@@ -55,7 +55,7 @@ export default function ExtendPlan({ plan, name, onDone, onCancel }) {
   const o = data.options.find((x) => x.months === months);
   return (
     <div className="extend">
-      <p className="muted small">Pay the {money(data.financedCents)} you still owe over more months. Pay in 4 has no interest; monthly plans do.</p>
+      <p className="muted small">Pay the {money(data.financedCents)} you still owe over more months. {data.options[0].ratePct > 0 ? 'Pay in 4 has no interest; monthly plans do.' : 'Monthly plans have no interest right now.'}</p>
       <div className="term-grid" role="radiogroup" aria-label="Plan length">
         {data.options.map((x) => (
           <button key={x.months} role="radio" aria-checked={x.months === months} className={'term' + (x.months === months ? ' on' : '')}
@@ -69,9 +69,9 @@ export default function ExtendPlan({ plan, name, onDone, onCancel }) {
         <div className="term-detail" key={o.months}>
           <div className="term-big"><b>{money(o.monthlyCents)}</b><span>a month for {o.months} months</span></div>
           <dl>
-            <dt>Interest</dt><dd>{money(o.interestCents)} <small>({o.ratePct}% a month on {money(o.financedCents)})</small></dd>
+            <dt>Interest</dt><dd>{o.interestCents > 0 ? <>{money(o.interestCents)} <small>({o.ratePct}% a month on {money(o.financedCents)})</small></> : 'None'}</dd>
             <dt>Total you'll repay</dt><dd>{money(o.totalCents)}</dd>
-            <dt>Yearly rate (APR)</dt><dd>about {o.aprPct}%</dd>
+            {o.interestCents > 0 && <><dt>Yearly rate (APR)</dt><dd>about {o.aprPct}%</dd></>}
             <dt>First payment</dt><dd>{longDate(o.firstDue)}</dd>
             <dt>Last payment</dt><dd>{longDate(o.lastDue)}</dd>
           </dl>
