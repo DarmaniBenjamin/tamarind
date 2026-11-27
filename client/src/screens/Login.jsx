@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, session } from '../api.js';
+import { Icon, Wordmark } from '../ui.jsx';
+
+const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
+  ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
+
+export default function Login() {
+  const nav = useNavigate();
+  const [phone, setPhone] = useState(session.phone || '');
+  const [step, setStep] = useState(session.phone ? 'passcode' : 'phone');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [shake, setShake] = useState(false);
+
+  useEffect(() => {
+    if (code.length !== 4) return;
+    api('/auth/login', { method: 'POST', body: { phone, passcode: code } })
+      .then((d) => {
+        session.token = d.token;
+        session.phone = phone;
+        nav('/', { replace: true });
+      })
+      .catch((e) => {
+        setError(e.message);
+        setShake(true);
+        setTimeout(() => { setShake(false); setCode(''); }, 450);
+      });
+  }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const press = (k) => { setError(''); setCode((c) => (c.length < 4 ? c + k : c)); };
+
+  if (step === 'phone') {
+    return (
+      <div className="login">
+        <div className="login-brand"><Wordmark size={40} /></div>
+        <p className="login-tag">Shop now. Pay in 4.<br />No hidden fees.</p>
+        <form className="login-phone" onSubmit={(e) => { e.preventDefault(); if (phone.replace(/\D/g, '').length >= 7) setStep('passcode'); }}>
+          <label htmlFor="phone">Mobile number</label>
+          <div className="phone-input">
+            <span>+1</span>
+            <input id="phone" inputMode="tel" autoFocus placeholder="473 000 0000"
+              value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, ''))} />
+          </div>
+          <button className="btn-primary" type="submit">Continue</button>
+          <p className="muted small center">Demo login: 473 000 0000 · passcode 1234</p>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="login passcode">
+      <div className="passcode-top">
+        <h1>Enter your passcode</h1>
+        <div className={'dots' + (shake ? ' shake' : '')}>
+          {[0, 1, 2, 3].map((i) => <span key={i} className={i < code.length ? 'on' : ''} />)}
+        </div>
+        {error ? <p className="error">{error}</p> : <p className="spacer" />}
+        <button className="link" onClick={() => { session.phone = null; setPhone(''); setCode(''); setStep('phone'); }}>
+          Not you? Use another number
+        </button>
+      </div>
+      <div className="keypad">
+        {KEYS.map(([k, sub]) => (
+          <button key={k} onClick={() => press(k)}><b>{k}</b><small>{sub}</small></button>
+        ))}
+        <span />
+        <button onClick={() => press('0')}><b>0</b></button>
+        <button className="key-del" onClick={() => setCode((c) => c.slice(0, -1))} aria-label="Delete">
+          <Icon name="back" size={26} />
+        </button>
+      </div>
+    </div>
+  );
+}
