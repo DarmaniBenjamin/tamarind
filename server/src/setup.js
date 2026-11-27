@@ -6,7 +6,10 @@ import bcrypt from 'bcryptjs';
 import { pool, tx } from './db.js';
 import { authorize, payInstallment, markLate } from './lib/loans.js';
 import { newCardNumber } from './lib/cards.js';
-import { VERSION, HASH } from './lib/agreement.js';
+import { recordSignature } from './lib/agreement.js';
+
+// Seeded signatures are marked so they're never mistaken for real ones.
+const SEED = { ip: 'seed', headers: { 'user-agent': 'Demo data (setup.js)' } };
 
 const reset = process.argv.includes('--reset');
 
@@ -63,8 +66,8 @@ await tx(async (c) => {
   const card = newCardNumber();
   await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)',
     [user.id, card.number, card.expiry, card.cvv]);
-  await c.query('INSERT INTO agreements (user_id, version, text_sha256, signature, ip) VALUES ($1,$2,$3,$4,$5)',
-    [user.id, VERSION, HASH, 'Demo Customer', 'seed']);
+  await recordSignature(c, { userId: user.id, kind: 'account', signature: 'Demo Customer', req: SEED });
+  await recordSignature(c, { userId: user.id, kind: 'card', signature: 'Demo Customer', req: SEED });
 
   // A bit of history so the app isn't empty.
   const a = await authorize(c, { cardNumber: card.number, merchantId: 1, amountCents: 60000 });
@@ -80,12 +83,13 @@ await tx(async (c) => {
     ['Marlon Joseph', '4736667777', '2001-09-30', 'St. Andrew', 'drivers_licence', 'DL55821', 240000, null, 'Grand Anse Car Rentals', false],
   ];
   for (const [name, phone, dob, parish, idType, idNo, income, empId, empOther, sd] of applicants) {
-    await c.query(
+    const { rows: [app] } = await c.query(
       `INSERT INTO users (full_name, phone, passcode_hash, status, employer_id, employer_other, salary_deduction,
                           date_of_birth, parish, id_type, id_number, monthly_income_cents, agreed_terms_at)
-       VALUES ($1,$2,$3,'pending',$4,$5,$6,$7,$8,$9,$10,$11,now())`,
+       VALUES ($1,$2,$3,'pending',$4,$5,$6,$7,$8,$9,$10,$11,now()) RETURNING id`,
       [name, phone, hash, empId, empOther, sd, dob, parish, idType, idNo, income]
     );
+    await recordSignature(c, { userId: app.id, kind: 'account', signature: name, req: SEED });
   }
 
   // A customer who missed a payment, so Collections has something in it.
@@ -93,8 +97,8 @@ await tx(async (c) => {
     `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id, id_verified_at)
      VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2,now()) RETURNING id`, [hash, emp.id]
   );
-  await c.query('INSERT INTO agreements (user_id, version, text_sha256, signature, ip) VALUES ($1,$2,$3,$4,$5)',
-    [late.id, VERSION, HASH, 'Shania Mitchell', 'seed']);
+  await recordSignature(c, { userId: late.id, kind: 'account', signature: 'Shania Mitchell', req: SEED });
+  await recordSignature(c, { userId: late.id, kind: 'card', signature: 'Shania Mitchell', req: SEED });
   const lateCard = newCardNumber();
   await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)',
     [late.id, lateCard.number, lateCard.expiry, lateCard.cvv]);

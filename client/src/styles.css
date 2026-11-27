@@ -495,3 +495,45 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   background: rgba(255, 93, 108, 0.14); border: 1px solid rgba(255, 93, 108, 0.35); color: #ffd3d8; font-size: 14px; line-height: 1.4; text-align: left; }
 .login-notice svg { flex: none; margin-top: 1px; color: var(--red); }
 .login-back { position: absolute; top: calc(env(safe-area-inset-top) + 14px); left: 14px; }
+
+/* Signing and signed documents */
+.terms-note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.4;
+  background: rgba(108, 92, 245, 0.14); border: 1px solid rgba(154, 140, 255, 0.35); color: #dcd8ff; margin-bottom: 4px; }
+.terms-note svg { flex: none; color: #c9c2ff; }
+.terms-step { display: flex; flex-direction: column; gap: 10px; }
+.signed-doc { display: flex; flex-direction: column; gap: 14px; }
+.signed-text { max-height: 42vh; }
+.sig-record { padding: 14px 16px; border-radius: 16px; background: rgba(47, 212, 122, 0.08); border: 1px solid rgba(47, 212, 122, 0.3); }
+.sig-record > b { display: flex; align-items: center; gap: 6px; color: #a8f0c8; font-size: 14px; }
+.sig-record dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 12px 0 0; font-size: 13px; }
+.sig-record dt { color: var(--muted); }
+.sig-record dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sig-record .sig-name { font-style: italic; font-size: 16px; font-weight: 600; }
+.sig-record .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #cfcdea; }
+
+/* Monthly plans */
+.extend-offer { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 16px; text-align: left;
+  background: linear-gradient(135deg, rgba(108, 92, 245, 0.2), rgba(108, 92, 245, 0.08)); border: 1px solid rgba(154, 140, 255, 0.35); transition: transform 0.14s ease; }
+.extend-offer:active { transform: scale(0.98); }
+.extend-offer > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.extend-offer small { color: #d9d7f2; font-size: 13px; }
+.plan-kind { display: flex; align-items: center; gap: 6px; color: #cfcdea; font-size: 14px; }
+.extend { display: flex; flex-direction: column; gap: 14px; }
+.term-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.term { display: flex; flex-direction: column; gap: 3px; padding: 12px 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
+  text-align: left; transition: border-color 0.15s, background 0.15s, transform 0.12s; }
+.term:active { transform: scale(0.97); }
+.term span { color: var(--muted); font-size: 13px; }
+.term.on { border-color: var(--violet-2); background: rgba(108, 92, 245, 0.18); box-shadow: 0 0 0 1px var(--violet-2) inset; }
+.term.on span { color: #dcd8ff; }
+.term-detail { padding: 16px; border-radius: 16px; background: var(--surface-2); animation: fade 0.25s ease; }
+.term-big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.term-big b { font-size: 30px; letter-spacing: -0.02em; }
+.term-big span { color: var(--muted); }
+.term-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }
+.term-detail dt { color: var(--muted); }
+.term-detail dd { margin: 0; text-align: right; font-weight: 600; }
+.term-detail dd small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.center-self { align-self: center; }
+.back-link-inline { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.extend-sign { gap: 10px; }

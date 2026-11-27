@@ -11,7 +11,7 @@ const FALLBACK_STORES = ['Island Electronics', 'Spice Basket Market', 'Carenage 
 const STEPS = [
   ['Apply in minutes', 'Tell us about you and your job, then add a photo of your ID. No paperwork, no office visit.'],
   ['Get your card', 'Once your ID is verified, read and sign your agreement and your Tamarind Card is ready to use.'],
-  ['Shop and pay in 4', 'Pay 25% at the till, then the rest in 3 payments every two weeks. No interest.'],
+  ['Shop and pay in 4', 'Pay 25% at the till, then the rest in 3 payments every two weeks, interest-free. Bigger purchase? Spread it over up to 24 months.'],
 ];
 
 const FEATURES = [
@@ -22,7 +22,8 @@ const FEATURES = [
 ];
 
 const FAQ = [
-  ['Is there any interest?', 'No. You repay the price you paid at the store, split into four parts. There are no hidden fees.'],
+  ['Is there any interest?', 'Not on Pay in 4: you repay the price you paid at the store, split into four parts, with no hidden fees. Monthly plans on bigger purchases do have interest, and you see the exact amount before you agree.'],
+  ['Can I pay over a longer time?', 'Yes. Within 7 days of a purchase of EC$500 or more, you can switch it to monthly payments from the app: 3 or 6 months from EC$500, 12 months from EC$1,000, and 18 or 24 months from EC$2,000.'],
   ['Who can apply?', 'Adults living and working in Grenada with a valid ID. Your limit depends on your income and payment history.'],
   ['How do payments work?', 'You pay 25% when you buy, then three equal payments every 14 days. If your employer is a partner, they come straight out of your pay.'],
   ['What if I miss a payment?', 'Your card is paused until the overdue payment is made, and we will contact you to sort it out. Paying on time keeps your limit growing.'],
@@ -82,8 +83,21 @@ function TiltCard() {
   );
 }
 
+// Same maths as the server (lib/longplans.js).
+const FALLBACK_TERMS = { monthlyRatePct: 1, terms: [3, 6, 12, 18, 24].map((m) => ({ months: m, minCents: m >= 18 ? 200000 : m >= 12 ? 100000 : 50000 })) };
+function monthly(financed, months, ratePct) {
+  const interest = Math.round(financed * (ratePct / 100) * months);
+  const total = financed + interest;
+  return { interest, total, each: Math.floor(total / months) };
+}
+
 function Calculator() {
   const [amount, setAmount] = useState(600);
+  const [mode, setMode] = useState('pay4');
+  const [cfg, setCfg] = useState(FALLBACK_TERMS);
+  const [months, setMonths] = useState(6);
+  useEffect(() => { fetch('/api/plan-terms').then((r) => (r.ok ? r.json() : Promise.reject())).then(setCfg).catch(() => {}); }, []);
+
   const cents = amount * 100;
   const down = Math.round(cents * 0.25);
   const rest = cents - down;
@@ -94,26 +108,57 @@ function Calculator() {
     t.setDate(t.getDate() + d);
     return d === 0 ? 'Today' : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   }), []);
-  const pct = ((amount - 50) / (1500 - 50)) * 100;
+  const pct = ((amount - 50) / (5000 - 50)) * 100;
+  const allowed = cfg.terms.filter((t) => cents >= t.minCents);
+  const term = allowed.find((t) => t.months === months) || allowed[allowed.length - 1];
+  const m = term ? monthly(rest, term.months, cfg.monthlyRatePct) : null;
+
   return (
     <div className="lp-calc">
+      <div className="lp-mode" role="tablist" aria-label="Plan type">
+        <button role="tab" aria-selected={mode === 'pay4'} className={mode === 'pay4' ? 'on' : ''} onClick={() => setMode('pay4')}>Pay in 4</button>
+        <button role="tab" aria-selected={mode === 'monthly'} className={mode === 'monthly' ? 'on' : ''} onClick={() => setMode('monthly')}>Monthly</button>
+      </div>
       <div className="lp-calc-top">
         <label htmlFor="lp-amount">If you spend</label>
         <output htmlFor="lp-amount" className="lp-calc-amount">{money(cents, { whole: true })}</output>
       </div>
-      <input id="lp-amount" type="range" min="50" max="1500" step="10" value={amount}
+      <input id="lp-amount" type="range" min="50" max="5000" step="10" value={amount}
         onChange={(e) => setAmount(Number(e.target.value))} style={{ '--pct': `${pct}%` }} />
-      <div className="lp-calc-range"><span>EC$50</span><span>EC$1,500</span></div>
-      <ol className="lp-calc-plan">
-        {payments.map((p, i) => (
-          <li key={i} style={{ '--i': i }}>
-            <span className="lp-pie" style={{ '--fill': `${(i + 1) * 25}%` }} />
-            <b>{money(p)}</b>
-            <small>{dates[i]}</small>
-          </li>
-        ))}
-      </ol>
-      <p className="lp-calc-note"><Icon name="check" size={15} stroke={2.6} /> Total interest: <b>EC$0.00</b></p>
+      <div className="lp-calc-range"><span>EC$50</span><span>EC$5,000</span></div>
+
+      {mode === 'pay4' ? (
+        <>
+          <ol className="lp-calc-plan">
+            {payments.map((p, i) => (
+              <li key={i} style={{ '--i': i }}>
+                <span className="lp-pie" style={{ '--fill': `${(i + 1) * 25}%` }} />
+                <b>{money(p)}</b>
+                <small>{dates[i]}</small>
+              </li>
+            ))}
+          </ol>
+          <p className="lp-calc-note"><Icon name="check" size={15} stroke={2.6} /> Total interest: <b>EC$0.00</b></p>
+        </>
+      ) : (
+        <>
+          <div className="lp-terms">
+            {cfg.terms.map((t) => (
+              <button key={t.months} disabled={cents < t.minCents} className={term && term.months === t.months ? 'on' : ''}
+                onClick={() => setMonths(t.months)}>{t.months} mo</button>
+            ))}
+          </div>
+          {m ? (
+            <div className="lp-monthly">
+              <div><b>{money(m.each)}</b><span>a month for {term.months} months</span></div>
+              <p>{money(down)} today, then {money(rest)} over {term.months} months. Interest {money(m.interest)}, total {money(down + m.total)}.</p>
+            </div>
+          ) : (
+            <p className="lp-monthly-empty">Monthly plans start at {money(cfg.terms[0].minCents, { whole: true })}. Slide up to see them.</p>
+          )}
+          <p className="lp-calc-note muted-note">Longer plans are for bigger purchases: up to 12 months from {money(100000, { whole: true })}, up to 24 months from {money(200000, { whole: true })}.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -172,8 +217,8 @@ export default function Landing() {
             {!loggedIn && <Link to="/login" className="lp-btn lp-btn-ghost">Log in</Link>}
           </div>
           <ul className="lp-trust">
-            <li><Icon name="check" size={15} stroke={2.6} /> No interest</li>
-            <li><Icon name="check" size={15} stroke={2.6} /> No hidden fees</li>
+            <li><Icon name="check" size={15} stroke={2.6} /> Pay in 4 interest-free</li>
+            <li><Icon name="check" size={15} stroke={2.6} /> Up to 24 months</li>
             <li><Icon name="check" size={15} stroke={2.6} /> Apply in minutes</li>
           </ul>
         </div>
@@ -213,7 +258,7 @@ export default function Landing() {
         <div className="lp-head left lp-reveal">
           <span className="lp-kicker">See your plan</span>
           <h2>Know exactly what you will pay, and when</h2>
-          <p className="lp-sub">Slide to any amount. A quarter today, then three equal payments two weeks apart. What you see is what you pay.</p>
+          <p className="lp-sub">Slide to any amount. Pay in 4 is a quarter today and three payments two weeks apart, with no interest. On bigger purchases, spread it monthly. What you see is what you pay.</p>
         </div>
         <div className="lp-reveal" style={{ '--d': '120ms' }}><Calculator /></div>
       </section>

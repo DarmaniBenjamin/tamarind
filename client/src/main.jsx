@@ -10,7 +10,7 @@ import Login from './screens/Login.jsx';
 import Landing from './screens/Landing.jsx';
 import Signup from './screens/Signup.jsx';
 import VerifyPage from './screens/IdPhotos.jsx';
-import Agreement from './screens/Agreement.jsx';
+import Agreement, { TermsGate, TermsPage } from './screens/Agreement.jsx';
 import { useEffect } from 'react';
 import { startLive, stopLive } from './live.js';
 import Home from './screens/Home.jsx';
@@ -32,6 +32,7 @@ function AppShell() {
   if (!session.token) return <Navigate to="/welcome" replace />;
   return (
     <div className="app">
+      <TermsGate />
       <TopNav />
       <main className="screen">
         {/* key makes each screen play its entrance animation */}
@@ -51,6 +52,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Route path="/signup" element={<Signup />} />
         <Route path="/verify" element={<VerifyPage />} />
         <Route path="/agreement" element={<Agreement />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="/terminal" element={<Terminal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>

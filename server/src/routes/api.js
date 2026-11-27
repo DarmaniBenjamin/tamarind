@@ -3,9 +3,11 @@ import bcrypt from 'bcryptjs';
 import { q, tx } from '../db.js';
 import { sign, requireUser, BLOCKED_MESSAGE } from '../auth.js';
 import { purchasingPower, payInstallment } from '../lib/loans.js';
-import { audit } from '../lib/ledger.js';
+import { audit, post } from '../lib/ledger.js';
 import { newCardNumber } from '../lib/cards.js';
-import { AGREEMENT, HASH, VERSION } from '../lib/agreement.js';
+import { DOCS, checkSignature, recordSignature, signedText, normName } from '../lib/agreement.js';
+import { sendAgreementPdf } from '../lib/agreementPdf.js';
+import { eligibility, quote, schedule, planAgreement, todayInGrenada, TERMS, monthlyRatePct, CONVERT_DAYS } from '../lib/longplans.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -39,6 +41,9 @@ r.post('/auth/login', wrap(async (req, res) => {
   res.json({ token: sign(user.id), name: user.full_name.split(' ')[0] });
 }));
 
+// Public: monthly plan terms, for the landing page calculator.
+r.get('/plan-terms', (_req, res) => res.json({ monthlyRatePct: monthlyRatePct(), terms: TERMS, convertDays: CONVERT_DAYS }));
+
 // Public: partner stores for the landing page (no login needed).
 r.get('/stores', wrap(async (_req, res) => {
   const { rows } = await q('SELECT name, category, color FROM merchants ORDER BY id');
@@ -57,6 +62,9 @@ r.get('/me', wrap(async (req, res) => {
   const { rows: docs } = await q('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [req.userId]);
   const { rows: [card] } = await q('SELECT 1 FROM cards WHERE user_id=$1 LIMIT 1', [req.userId]);
   const verified = (u.status === 'approved' || u.status === 'frozen') && !!u.id_verified_at;
+  const { rows: [terms] } = await q(
+    `SELECT 1 FROM agreements WHERE user_id=$1 AND kind='account' AND version=$2 LIMIT 1`, [req.userId, DOCS.account.version]
+  );
   const { rows: [due] } = await q(
     `SELECT COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late' OR date_trunc('month', i.due_date) = date_trunc('month', CURRENT_DATE)),0)::int AS this_month,
             COUNT(*) FILTER (WHERE i.status='late')::int AS late
@@ -74,6 +82,8 @@ r.get('/me', wrap(async (req, res) => {
     power: verified ? power : null,
     hasCard: !!card,
     idVerified: verified,
+    // False when the current Account Terms aren't signed yet (e.g. after the terms change).
+    termsSigned: !!terms,
     dueThisMonth: due.this_month,
     lateCount: due.late,
     employer: u.employer || u.employer_other,
@@ -104,40 +114,63 @@ r.get('/card', wrap(async (req, res) => {
   });
 }));
 
-// ---- Cardholder agreement: must be read and signed before the card is issued ----
+// ---- Agreements ----
+// kind=card: the Cardholder Agreement, signed before the card is issued.
+// kind=account: the Account Terms, signed at sign-up (and again whenever the terms change).
+const kindOf = (k) => (k === 'account' ? 'account' : 'card');
+
 r.get('/agreement', wrap(async (req, res) => {
+  const kind = kindOf(req.query.kind);
+  const d = DOCS[kind];
   const { rows: [a] } = await q(
-    'SELECT version, accepted_at, signature FROM agreements WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [req.userId]
+    'SELECT version, accepted_at, signature FROM agreements WHERE user_id=$1 AND kind=$2 ORDER BY id DESC LIMIT 1', [req.userId, kind]
   );
-  res.json({ ...AGREEMENT, sha256: HASH, accepted: a && a.version === VERSION ? a : null });
+  res.json({ ...d.doc, kind, sha256: d.hash, accepted: a && a.version === d.version ? a : null });
 }));
 
-const normName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-
 r.post('/agreement/accept', wrap(async (req, res) => {
-  const { version, sha256, signature, read } = req.body || {};
-  if (version !== VERSION || sha256 !== HASH) {
-    return res.status(409).json({ error: 'The agreement was updated. Please read the new version.' });
-  }
-  if (!read) return res.status(400).json({ error: 'Please read the whole agreement first' });
+  const kind = kindOf(req.body?.kind);
   await tx(async (c) => {
     const { rows: [u] } = await c.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
-    if (u.status !== 'approved' || !u.id_verified_at) throw Object.assign(new Error('Your ID must be verified before you can get a card'), { status: 403 });
-    if (normName(signature) !== normName(u.full_name)) {
-      throw Object.assign(new Error(`Type your full name exactly as: ${u.full_name}`), { status: 400 });
+    if (kind === 'card' && (u.status !== 'approved' || !u.id_verified_at)) {
+      throw Object.assign(new Error('Your ID must be verified before you can get a card'), { status: 403 });
     }
-    await c.query(
-      'INSERT INTO agreements (user_id, version, text_sha256, signature, ip, user_agent) VALUES ($1,$2,$3,$4,$5,$6)',
-      [u.id, VERSION, HASH, String(signature).trim().replace(/\s+/g, ' '), req.ip, String(req.headers['user-agent'] || '').slice(0, 300)]
-    );
-    const { rows: [card] } = await c.query('SELECT id FROM cards WHERE user_id=$1', [u.id]);
-    if (!card) {
-      const n = newCardNumber();
-      await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)', [u.id, n.number, n.expiry, n.cvv]);
+    checkSignature(kind, req.body, u.full_name);
+    await recordSignature(c, { userId: u.id, kind, signature: req.body.signature, req });
+    if (kind === 'card') {
+      const { rows: [card] } = await c.query('SELECT id FROM cards WHERE user_id=$1', [u.id]);
+      if (!card) {
+        const n = newCardNumber();
+        await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)', [u.id, n.number, n.expiry, n.cvv]);
+      }
+      await audit(c, `user:${u.id}`, 'agreement_accepted', { userId: u.id, version: DOCS.card.version });
+    } else {
+      await audit(c, `user:${u.id}`, 'terms_accepted', { userId: u.id, version: DOCS.account.version });
     }
-    await audit(c, `user:${u.id}`, 'agreement_accepted', { userId: u.id, version: VERSION });
   });
   res.json({ ok: true });
+}));
+
+// The customer's own signed agreements: list, and a PDF copy of each.
+r.get('/me/agreements', wrap(async (req, res) => {
+  const { rows } = await q(
+    'SELECT id, kind, version, signature, accepted_at FROM agreements WHERE user_id=$1 ORDER BY id DESC', [req.userId]
+  );
+  res.json(rows.map((a) => ({ ...a, title: DOCS[a.kind]?.title || (a.kind === 'plan' ? 'Monthly Plan Agreement' : 'Agreement') })));
+}));
+
+r.get('/me/agreements/:id', wrap(async (req, res) => {
+  const { rows: [a] } = await q('SELECT * FROM agreements WHERE id=$1 AND user_id=$2', [Number(req.params.id), req.userId]);
+  if (!a) return res.status(404).json({ error: 'Agreement not found' });
+  const { doc, verified } = signedText(a);
+  res.json({ id: a.id, kind: a.kind, version: a.version, signature: a.signature, accepted_at: a.accepted_at, sha256: a.text_sha256, doc, verified });
+}));
+
+r.get('/me/agreements/:id/pdf', wrap(async (req, res) => {
+  const { rows: [a] } = await q('SELECT * FROM agreements WHERE id=$1 AND user_id=$2', [Number(req.params.id), req.userId]);
+  if (!a) return res.status(404).json({ error: 'Agreement not found' });
+  const { rows: [user] } = await q('SELECT full_name, phone FROM users WHERE id=$1', [req.userId]);
+  sendAgreementPdf(res, { row: a, ...signedText(a), user });
 }));
 
 r.post('/card/freeze', wrap(async (req, res) => {
@@ -187,6 +220,9 @@ r.get('/plans', wrap(async (req, res) => {
       downPayment: p.down_payment_cents,
       autopay: p.autopay,
       status: p.status,
+      termMonths: p.term_months,                  // null for Pay in 4
+      interest: p.interest_cents,
+      canExtend: eligibility({ ...p, installments: items }).eligible,
       createdAt: p.created_at,
       totalPayments: items.length + 1,            // + the down payment
       paidPayments: paid + 1,
@@ -196,6 +232,85 @@ r.get('/plans', wrap(async (req, res) => {
       })),
     };
   }));
+}));
+
+// ---- Switch a Pay in 4 purchase to monthly payments (3 to 24 months, with interest) ----
+async function loadPlan(client, planId, userId, lock = false) {
+  const { rows: [plan] } = await client.query(
+    `SELECT p.*, m.name AS merchant FROM plans p JOIN merchants m ON m.id=p.merchant_id
+      WHERE p.id=$1 AND p.user_id=$2 ${lock ? 'FOR UPDATE OF p' : ''}`, [planId, userId]
+  );
+  if (!plan) throw Object.assign(new Error('Plan not found'), { status: 404 });
+  const { rows: installments } = await client.query('SELECT * FROM installments WHERE plan_id=$1 ORDER BY seq', [plan.id]);
+  return { ...plan, installments };
+}
+const financed = (plan) => plan.installments.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0);
+
+function offer(plan, months) {
+  const e = eligibility(plan);
+  if (!e.eligible) throw Object.assign(new Error(e.reason), { status: 400 });
+  if (!e.terms.some((t) => t.months === months)) throw Object.assign(new Error('That plan length is not available for this purchase'), { status: 400 });
+  const q = quote(financed(plan), months);
+  const rows = schedule(q, todayInGrenada());
+  return { q, rows, ...planAgreement({ plan, merchant: plan.merchant, q, rows }) };
+}
+
+r.get('/plans/:id/extend', wrap(async (req, res) => {
+  const plan = await loadPlan({ query: q }, Number(req.params.id), req.userId);
+  const e = eligibility(plan);
+  if (!e.eligible) return res.json({ eligible: false, reason: e.reason });
+  const start = todayInGrenada();
+  res.json({
+    eligible: true,
+    financedCents: financed(plan),
+    options: e.terms.map((t) => {
+      const qt = quote(financed(plan), t.months);
+      const rows = schedule(qt, start);
+      return { ...qt, firstDue: rows[0].dueDate, lastDue: rows[rows.length - 1].dueDate };
+    }),
+  });
+}));
+
+r.get('/plans/:id/extend/:months', wrap(async (req, res) => {
+  const plan = await loadPlan({ query: q }, Number(req.params.id), req.userId);
+  const { q: qt, rows, doc, hash } = offer(plan, Number(req.params.months));
+  res.json({ ...doc, sha256: hash, quote: qt, schedule: rows });
+}));
+
+r.post('/plans/:id/extend', wrap(async (req, res) => {
+  const months = Number(req.body?.months);
+  await tx(async (c) => {
+    const plan = await loadPlan(c, Number(req.params.id), req.userId, true);
+    const { rows: [u] } = await c.query('SELECT full_name FROM users WHERE id=$1', [req.userId]);
+    const { q: qt, rows, doc, hash } = offer(plan, months);
+    if (req.body.sha256 !== hash) throw Object.assign(new Error('The plan details changed. Please review them again.'), { status: 409 });
+    if (!req.body.read) throw Object.assign(new Error('Please read the whole agreement first'), { status: 400 });
+    if (normName(req.body.signature) !== normName(u.full_name)) {
+      throw Object.assign(new Error(`Type your full name exactly as: ${u.full_name}`), { status: 400 });
+    }
+    // Interest counts toward what they owe, so it has to fit in the available limit.
+    const power = await purchasingPower(c, req.userId);
+    if (qt.interestCents > power) {
+      throw Object.assign(new Error('Your available limit is too low to cover the interest on this plan'), { status: 400 });
+    }
+    const agreementId = await recordSignature(c, { userId: req.userId, kind: 'plan', signature: req.body.signature, req, doc });
+    await c.query('DELETE FROM installments WHERE plan_id=$1', [plan.id]); // none are paid yet (checked above)
+    for (const r0 of rows) {
+      await c.query('INSERT INTO installments (plan_id, seq, due_date, amount_cents) VALUES ($1,$2,$3,$4)', [plan.id, r0.seq, r0.dueDate, r0.amount]);
+    }
+    await c.query(
+      `UPDATE plans SET installments=$2, term_months=$2, interest_cents=$3, monthly_rate_pct=$4, converted_at=now(), plan_agreement_id=$5 WHERE id=$1`,
+      [plan.id, months, qt.interestCents, qt.ratePct, agreementId]
+    );
+    if (qt.interestCents > 0) {
+      await post(c, [
+        { account: `receivable:user:${req.userId}`, debit: qt.interestCents },
+        { account: 'revenue:interest', credit: qt.interestCents },
+      ], { refType: 'plan', refId: plan.id, memo: `Interest, ${months}-month plan` });
+    }
+    await audit(c, `user:${req.userId}`, 'plan_extended', { userId: req.userId, planId: plan.id, months, interestCents: qt.interestCents });
+  });
+  res.json({ ok: true });
 }));
 
 r.post('/installments/:id/pay', wrap(async (req, res) => {

@@ -27,7 +27,7 @@ export async function audit(client, actor, action, details) {
     [actor, action, details ? JSON.stringify(details) : null]
   );
   // Logins and photo views are recorded but not broadcast (a view must not trigger reloads).
-  if (['login', 'admin_login', 'id_photo_viewed'].includes(action)) return;
+  if (['login', 'admin_login', 'id_photo_viewed', 'agreement_viewed'].includes(action)) return;
 
   let userId = details?.userId || (actor.startsWith('user:') ? Number(actor.slice(5)) : null);
   if (!userId && details?.planId) {

@@ -3,6 +3,7 @@ import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { LockedScreen, VerifyBanner, isVerified, useMe } from './Locked.jsx';
+import ExtendPlan from './ExtendPlan.jsx';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const monthKey = (offset) => { const d = new Date(); d.setMonth(d.getMonth() + offset, 1); return d.toISOString().slice(0, 7); };
@@ -21,6 +22,7 @@ export default function Manage() {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(0);
   const [toast, setToast] = useState('');
+  const [extending, setExtending] = useState(false); // switching the open plan to monthly payments
 
   const load = () => api('/plans').then((list) => { setPlans(list); return list; }).catch(() => setPlans([]));
 
@@ -112,7 +114,7 @@ export default function Manage() {
               <div className="row-main">
                 <b>{p.merchant}</b>
                 <small className={p.status === 'late' ? 'red' : ''}>
-                  {p.paidPayments} of {p.totalPayments} · {p.status === 'late' ? 'Overdue' : `AutoPay ${p.autopay ? 'on' : 'off'}`}
+                  {p.paidPayments} of {p.totalPayments}{p.termMonths ? ' · Monthly' : ''} · {p.status === 'late' ? 'Overdue' : `AutoPay ${p.autopay ? 'on' : 'off'}`}
                 </small>
               </div>
               <div className="row-end">
@@ -127,21 +129,35 @@ export default function Manage() {
         </section>
       </div>
 
-      <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.merchant}>
-        {open && (
+      <Sheet open={!!open} onClose={() => { setOpen(null); setExtending(false); }} title={extending ? 'Pay over more months' : open?.merchant}>
+        {open && extending && (
+          <ExtendPlan plan={open} name={me?.name} onCancel={() => setExtending(false)}
+            onDone={async (msg) => {
+              setExtending(false); setOpen(null); setToast(msg); setTimeout(() => setToast(''), 3000); await load();
+            }} />
+        )}
+        {open && !extending && (
           <div className="plan-sheet">
             <div className="plan-sum">
               <div><small>Purchase</small><b>{money(open.amount)}</b></div>
               <div><small>Remaining</small><b>{money(open.remaining)}</b></div>
-              <div><small>Started</small><b>{shortDate(open.createdAt)}</b></div>
+              <div><small>{open.termMonths ? 'Interest' : 'Started'}</small><b>{open.termMonths ? money(open.interest) : shortDate(open.createdAt)}</b></div>
             </div>
+            {open.termMonths && <p className="plan-kind"><Icon name="clock" size={16} /> {open.termMonths} monthly payments · started {shortDate(open.createdAt)}</p>}
+            {open.canExtend && (
+              <button className="extend-offer" onClick={() => setExtending(true)}>
+                <span className="status-icon"><Icon name="clock" size={20} /></span>
+                <span><b>Need more time?</b><small>Switch to monthly payments over up to 24 months</small></span>
+                <Icon name="chevron" size={18} />
+              </button>
+            )}
             <ul className="timeline">
               <li className="done"><span /><div><b>Down payment</b><small>Paid at checkout</small></div><em>{money(open.downPayment)}</em></li>
               {open.installments.map((i) => (
                 <li key={i.id} className={i.status === 'paid' ? 'done' : i.status === 'late' ? 'late' : ''}>
                   <span />
                   <div>
-                    <b>Payment {i.seq + 1}</b>
+                    <b>{open.termMonths ? `Payment ${i.seq} of ${open.termMonths}` : `Payment ${i.seq + 1}`}</b>
                     <small>{i.status === 'paid' ? `Paid ${shortDate(i.paidAt)}` : i.status === 'late' ? `Overdue · was due ${shortDate(i.dueDate)}` : `Due ${shortDate(i.dueDate)}`}</small>
                   </div>
                   {i.status === 'paid'

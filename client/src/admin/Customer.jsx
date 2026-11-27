@@ -4,6 +4,7 @@ import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { adminApi, adminSession, dateTime, statusChip } from './adminApi.js';
 import { useLive } from '../live.js';
+import { SignedDocView, downloadPdf } from '../screens/SignDoc.jsx';
 
 const ID_LABELS = { national_id: 'National ID', passport: 'Passport', drivers_licence: "Driver's licence" };
 
@@ -47,6 +48,8 @@ export default function Customer() {
   const [confirmName, setConfirmName] = useState('');
   const [danger, setDanger] = useState(''); // '', 'block' or 'delete': which confirm form is open
   const nav = useNavigate();
+  const [doc, setDoc] = useState(null); // signed agreement open in the viewer
+  const [downloading, setDownloading] = useState(false);
 
   const load = () => adminApi(`/customers/${id}`).then((d) => {
     setC(d);
@@ -56,6 +59,12 @@ export default function Customer() {
   useLive((e) => { if (!e.userId || e.userId === Number(id)) load(); }); // live updates for this customer
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2500); };
+  const viewDoc = async (docId) => { try { setDoc(await adminApi(`/agreements/${docId}`)); } catch (e) { flash(e.message); } };
+  const downloadDoc = async (docId) => {
+    setDownloading(docId);
+    try { await downloadPdf(`/api/admin/agreements/${docId}/pdf`, adminSession.token); } catch (e) { flash(e.message); }
+    setDownloading(false);
+  };
   const run = async (key, fn, done) => {
     setBusy(key);
     try { await fn(); flash(done); await load(); } catch (e) { flash(e.message); }
@@ -157,12 +166,53 @@ export default function Customer() {
             <div className="row"><div className="row-main"><b>Card</b><small>{c.card ? `•••• ${c.card.last4}` : c.status === 'approved' ? 'Issued when the customer signs the agreement' : 'Issued after approval and agreement'}</small></div>
               {c.card && <span className={'chip ' + (c.card.status === 'active' ? 'chip-green' : 'chip-red')}>{c.card.status}</span>}</div>
             <div className="row"><div className="row-main"><b>Joined</b><small>{shortDate(c.created_at)}</small></div></div>
-            <div className="row"><div className="row-main"><b>Cardholder agreement</b>
-              <small>{c.agreements.length
-                ? `Signed "${c.agreements[0].signature}" · ${dateTime(c.agreements[0].accepted_at)} · v${c.agreements[0].version}${c.agreements[0].ip && c.agreements[0].ip !== 'seed' ? ` · IP ${c.agreements[0].ip}` : ''}`
-                : 'Not signed yet'}</small></div>
-              <span className={'chip ' + (c.agreements.length ? 'chip-green' : 'chip-violet')}>{c.agreements.length ? 'Signed' : 'Pending'}</span>
-            </div>
+          </div>
+
+          <h2 className="h2">Agreements</h2>
+          <div className="list-card">
+            {[
+              ['account', 'Account terms', 'Not signed: account made before sign-up terms. They will be asked to sign when they next open the app.'],
+              ['card', 'Cardholder agreement', c.status === 'approved' ? 'Waiting for the customer to sign' : 'Signed after the ID is approved'],
+            ].map(([kind, label, missing]) => {
+              const signed = c.agreements.filter((a) => a.kind === kind);
+              const a = signed[0];
+              return (
+                <div key={kind} className="row agreement-row">
+                  <span className="row-icon"><Icon name="doc" /></span>
+                  <div className="row-main"><b>{label}</b>
+                    <small>{a
+                      ? `Signed "${a.signature}" · ${dateTime(a.accepted_at)} · v${a.version}${a.ip && a.ip !== 'seed' ? ` · IP ${a.ip}` : ''}${signed.length > 1 ? ` · ${signed.length - 1} earlier signature${signed.length > 2 ? 's' : ''} kept` : ''}`
+                      : missing}</small>
+                  </div>
+                  {a ? (
+                    <div className="agreement-actions">
+                      <button className="btn-pill small ghost" onClick={() => viewDoc(a.id)}>View</button>
+                      <button className="btn-pill small" disabled={downloading === a.id} onClick={() => downloadDoc(a.id)}>
+                        {downloading === a.id ? <Spinner /> : <><Icon name="download" size={15} /> PDF</>}
+                      </button>
+                    </div>
+                  ) : <span className="chip chip-violet">Pending</span>}
+                </div>
+              );
+            })}
+            {c.plans.filter((p) => p.plan_agreement_id).map((p) => {
+              const a = c.agreements.find((x) => x.id === p.plan_agreement_id);
+              if (!a) return null;
+              return (
+                <div key={a.id} className="row agreement-row">
+                  <span className="row-icon"><Icon name="doc" /></span>
+                  <div className="row-main"><b>Monthly plan · {p.merchant}</b>
+                    <small>{`${p.term_months} months · signed "${a.signature}" · ${dateTime(a.accepted_at)}${a.ip && a.ip !== 'seed' ? ` · IP ${a.ip}` : ''}`}</small>
+                  </div>
+                  <div className="agreement-actions">
+                    <button className="btn-pill small ghost" onClick={() => viewDoc(a.id)}>View</button>
+                    <button className="btn-pill small" disabled={downloading === a.id} onClick={() => downloadDoc(a.id)}>
+                      {downloading === a.id ? <Spinner /> : <><Icon name="download" size={15} /> PDF</>}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {!closed && !blocked && (
@@ -274,12 +324,12 @@ export default function Customer() {
               <div key={p.id} className="plan-block">
                 <div className="row">
                   <Avatar name={p.merchant} color={p.color} />
-                  <div className="row-main"><b>{p.merchant}</b><small>{shortDate(p.created_at)} · {money(p.amount_cents)}</small></div>
+                  <div className="row-main"><b>{p.merchant}</b><small>{shortDate(p.created_at)} · {money(p.amount_cents)}{p.term_months ? ` · ${p.term_months} months · ${money(p.interest_cents)} interest` : ' · Pay in 4'}</small></div>
                   <span className={'chip ' + (p.status === 'late' ? 'chip-red' : p.status === 'completed' ? 'chip-green' : 'chip-violet')}>{p.status}</span>
                 </div>
                 {p.installments.map((i) => (
                   <div key={i.id} className="inst-row">
-                    <span>Payment {i.seq + 1}</span>
+                    <span>{p.term_months ? `Month ${i.seq} of ${p.term_months}` : `Payment ${i.seq + 1}`}</span>
                     <span className={i.status === 'late' ? 'red' : 'muted'}>
                       {i.status === 'paid' ? `Paid ${shortDate(i.paid_at)}` : `${i.status === 'late' ? 'Overdue · ' : 'Due '}${shortDate(i.due_date)}`}
                     </span>
@@ -312,6 +362,9 @@ export default function Customer() {
         </section>
       </div>
 
+      <Sheet open={!!doc} onClose={() => setDoc(null)} title={doc ? `${doc.doc?.title || 'Agreement'} · ${doc.customer.name}` : ''}>
+        {doc && <SignedDocView data={doc} downloading={downloading === doc.id} onDownload={() => downloadDoc(doc.id)} />}
+      </Sheet>
       <Sheet open={!!viewing} onClose={() => setViewing(null)} title={viewing ? PHOTO_LABELS[viewing.kind] : ''}>
         {viewing && (
           <div className="id-viewer">

@@ -6,6 +6,8 @@ import { signAdmin, requireAdmin } from '../auth.js';
 import { payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
 import { filePath, removeFile } from '../lib/documents.js';
+import { DOCS, signedText } from '../lib/agreement.js';
+import { sendAgreementPdf } from '../lib/agreementPdf.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -75,7 +77,7 @@ r.get('/overview', wrap(async (_req, res) => {
        LEFT JOIN installments i ON i.id = (a.details->>'installmentId')::int
        LEFT JOIN plans ip ON ip.id = i.plan_id
        LEFT JOIN users iu ON iu.id = ip.user_id
-      WHERE a.action NOT IN ('login', 'admin_login', 'id_photo_viewed')
+      WHERE a.action NOT IN ('login', 'admin_login', 'id_photo_viewed', 'agreement_viewed')
       ORDER BY a.id DESC LIMIT 12`
   );
   res.json({
@@ -131,7 +133,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
     'SELECT id, RIGHT(number,4) AS last4, status, frozen_reason FROM cards WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [id]
   );
   const { rows: plans } = await q(
-    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.status, p.created_at, m.name AS merchant, m.color
+    `SELECT p.id, p.amount_cents, p.down_payment_cents, p.status, p.created_at, p.term_months, p.interest_cents, p.plan_agreement_id, m.name AS merchant, m.color
        FROM plans p JOIN merchants m ON m.id=p.merchant_id WHERE p.user_id=$1 ORDER BY p.id DESC`, [id]
   );
   const { rows: inst } = await q(
@@ -144,7 +146,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
        FROM id_documents WHERE user_id=$1 ORDER BY kind, id DESC`, [id]
   );
   const { rows: agreements } = await q(
-    'SELECT version, text_sha256, signature, ip, accepted_at FROM agreements WHERE user_id=$1 ORDER BY id DESC', [id]
+    'SELECT id, kind, version, text_sha256, signature, ip, accepted_at FROM agreements WHERE user_id=$1 ORDER BY id DESC', [id]
   );
   const { rows: notes } = await q(
     `SELECT n.id, n.body, n.created_at, a.name AS author
@@ -157,10 +159,10 @@ r.get('/customers/:id', wrap(async (req, res) => {
     owed: inst.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
     plans: plans.map((p) => ({ ...p, installments: inst.filter((i) => i.plan_id === p.id) })),
     documents,
-    agreements,
+    agreements: agreements.map((a) => ({ ...a, title: DOCS[a.kind]?.title || (a.kind === 'plan' ? 'Monthly Plan Agreement' : 'Agreement'), current: DOCS[a.kind]?.version === a.version })),
     notes,
-    // Deleting is only for people who never borrowed or signed. Everyone else gets blocked.
-    canDelete: plans.length === 0 && agreements.length === 0,
+    // Deleting is only for people who never borrowed or signed for a card. Everyone else gets blocked.
+    canDelete: plans.length === 0 && !agreements.some((a) => a.kind === 'card'),
   });
 }));
 
@@ -257,6 +259,29 @@ r.patch('/customers/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- Signed agreements: view and download. Every view is logged. ----
+async function loadAgreement(req) {
+  const { rows: [a] } = await q('SELECT * FROM agreements WHERE id=$1', [Number(req.params.id)]);
+  if (!a) throw fail(404, 'Agreement not found');
+  const { rows: [user] } = await q('SELECT id, full_name, phone FROM users WHERE id=$1', [a.user_id]);
+  return { a, user };
+}
+
+r.get('/agreements/:id', wrap(async (req, res) => {
+  const { a, user } = await loadAgreement(req);
+  const { doc, verified } = signedText(a);
+  res.json({
+    id: a.id, kind: a.kind, version: a.version, signature: a.signature, accepted_at: a.accepted_at, ip: a.ip,
+    user_agent: a.user_agent, sha256: a.text_sha256, doc, verified, customer: { name: user.full_name, phone: user.phone },
+  });
+}));
+
+r.get('/agreements/:id/pdf', wrap(async (req, res) => {
+  const { a, user } = await loadAgreement(req);
+  await tx((c) => audit(c, actor(req), 'agreement_viewed', { userId: user.id, agreementId: a.id }));
+  sendAgreementPdf(res, { row: a, ...signedText(a), user });
+}));
+
 // ---- Revoke access ----
 // Block: the customer can't log in or use their card. Everything they owe and every record
 // (ID photos, agreement, payments) is kept, so you can still collect and take legal action.
@@ -315,15 +340,17 @@ r.delete('/customers/:id', wrap(async (req, res) => {
     }
     const { rows: [h] } = await c.query(
       `SELECT (SELECT COUNT(*) FROM plans WHERE user_id=$1)::int AS plans,
-              (SELECT COUNT(*) FROM agreements WHERE user_id=$1)::int AS agreements`, [id]
+              (SELECT COUNT(*) FROM agreements WHERE user_id=$1 AND kind='card')::int AS agreements`, [id]
     );
     if (h.plans || h.agreements) {
-      throw fail(400, 'This customer has purchases or a signed agreement on file. Block the account instead.');
+      throw fail(400, 'This customer has purchases or a signed cardholder agreement on file. Block the account instead.');
     }
     const { rows: docs } = await c.query('SELECT filename FROM id_documents WHERE user_id=$1', [id]);
     files.push(...docs.map((d) => d.filename));
     await c.query('DELETE FROM id_documents WHERE user_id=$1', [id]);
     await c.query('DELETE FROM customer_notes WHERE user_id=$1', [id]);
+    await c.query(`SELECT set_config('tamarind.deleting_customer', 'on', true)`); // this transaction only
+    await c.query(`DELETE FROM agreements WHERE user_id=$1 AND kind='account'`, [id]);
     await c.query('DELETE FROM authorizations WHERE user_id=$1', [id]); // only declined swipes can exist here
     await c.query('DELETE FROM cards WHERE user_id=$1', [id]);
     await c.query('DELETE FROM users WHERE id=$1', [id]);

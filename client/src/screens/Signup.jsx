@@ -4,10 +4,11 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api, money, session } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
 import { IdPhotos } from './IdPhotos.jsx';
+import { SignDocument } from './SignDoc.jsx';
 
 const PARISHES = ['St. George', 'St. Andrew', 'St. David', 'St. Patrick', 'St. Mark', 'St. John', 'Carriacou & Petite Martinique'];
 const ID_TYPES = [['national_id', 'National ID'], ['passport', 'Passport'], ['drivers_licence', "Driver's licence"]];
-const STEPS = ['phone', 'code', 'about', 'id', 'work', 'passcode', 'review', 'photos', 'done'];
+const STEPS = ['phone', 'code', 'about', 'id', 'work', 'passcode', 'review', 'terms', 'photos', 'done'];
 const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
 
 const digits = (s) => String(s || '').replace(/\D/g, '');
@@ -72,11 +73,13 @@ export default function Signup() {
   const [f, setF] = useState({
     phone: startPhone, code: '', firstName: '', lastName: '', email: '', dob: '', parish: '',
     idType: 'national_id', idNumber: '', employerId: '', employerOther: '', monthlyIncome: '',
-    salaryDeduction: true, agree: false,
+    salaryDeduction: true,
   });
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e && e.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e }));
 
+  const [terms, setTerms] = useState(null); // Account Terms, signed before the account is created
   useEffect(() => { api('/auth/employers').then(setEmployers).catch(() => {}); }, []);
+  useEffect(() => { api('/auth/terms').then(setTerms).catch(() => {}); }, []);
   useEffect(() => { if (startPhone) sendCode(startPhone); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (resendIn <= 0) return undefined;
@@ -155,8 +158,7 @@ export default function Signup() {
     }
   };
 
-  const submit = () => run(async () => {
-    if (!f.agree) throw new Error('Please accept the terms to continue');
+  const submit = ({ signature, read }) => run(async () => {
     const partner = f.employerId && f.employerId !== 'other';
     const r = await api('/auth/signup', {
       method: 'POST',
@@ -166,6 +168,7 @@ export default function Signup() {
         employerOther: partner ? '' : f.employerOther,
         salaryDeduction: partner && f.salaryDeduction,
         passcode: pass1,
+        terms: { version: terms.version, sha256: terms.sha256, signature, read },
       },
     });
     session.token = r.token;
@@ -319,14 +322,18 @@ export default function Signup() {
               <button className="row" onClick={() => go('work', 'back')}><div className="row-main"><small>Work · Income</small><b>{employerName} · {money(Math.round(Number(f.monthlyIncome) * 100), { whole: true })}/month</b></div><Icon name="chevron" size={18} /></button>
               {partner && <div className="row"><div className="row-main"><small>Payments</small><b>{f.salaryDeduction ? 'From my salary' : 'From my bank account'}</b></div></div>}
             </div>
-            <label className="agree">
-              <input type="checkbox" checked={f.agree} onChange={set('agree')} />
-              <span>I agree to the terms, and I allow Tamarind to check my credit history and report my payments to the credit bureau.
-                {partner && f.salaryDeduction ? ' I allow my employer to deduct my payments from my salary.' : ''}</span>
-            </label>
-            {error && <p className="error">{error}</p>}
-            <button className="btn-primary" disabled={busy || !f.agree} onClick={submit}>{busy ? <Spinner /> : 'Send and verify ID'}</button>
+            <button className="btn-primary" onClick={() => go('terms')}>Continue</button>
           </div>
+        )}
+
+        {step === 'terms' && (
+          terms ? (
+            <div className="terms-step">
+              <p className="terms-note"><Icon name="doc" size={18} /> Last step: read and sign the account terms. Your account is created once you sign.</p>
+              <SignDocument doc={terms} expectedName={`${f.firstName.trim()} ${f.lastName.trim()}`}
+                submitLabel="Sign and create my account" error={error} onType={() => setError('')} onSign={submit} />
+            </div>
+          ) : <div className="center pad"><Spinner /></div>
         )}
 
         {step === 'photos' && <IdPhotos onDone={() => go('done')} onSkip={() => go('done')} />}

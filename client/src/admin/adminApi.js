@@ -39,6 +39,8 @@ const ACTIONS = {
   id_photo_uploaded: 'ID photo uploaded',
   id_photos_requested: 'New ID photos requested',
   agreement_accepted: 'Agreement signed, card issued',
+  terms_accepted: 'Account terms signed',
+  plan_extended: 'Switched to monthly payments',
   id_verified: 'ID verified',
   account_blocked: 'Account blocked',
   account_unblocked: 'Account unblocked',

@@ -2,14 +2,27 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLive } from '../live.js';
 import { api, money, session } from '../api.js';
-import { Avatar, Icon, Skeleton, Toast, TopBar } from '../ui.jsx';
+import { Avatar, Icon, Sheet, Skeleton, Toast, TopBar } from '../ui.jsx';
+import { SignedDocView, downloadPdf } from './SignDoc.jsx';
 
 export default function Account() {
   const nav = useNavigate();
   const [me, setMe] = useState(null);
   const [toast, setToast] = useState('');
 
-  useEffect(() => { api('/me').then(setMe).catch(() => {}); }, []);
+  const [docs, setDocs] = useState([]); // signed agreements
+  const [open, setOpen] = useState(null); // signed agreement being viewed
+  const [downloading, setDownloading] = useState(false);
+  useEffect(() => { api('/me').then(setMe).catch(() => {}); api('/me/agreements').then(setDocs).catch(() => {}); }, []);
+
+  const view = async (a) => {
+    try { setOpen(await api(`/me/agreements/${a.id}`)); } catch (e) { setToast(e.message); setTimeout(() => setToast(''), 2500); }
+  };
+  const download = async (id) => {
+    setDownloading(true);
+    try { await downloadPdf(`/api/me/agreements/${id}/pdf`, session.token); } catch (e) { setToast(e.message); setTimeout(() => setToast(''), 2500); }
+    setDownloading(false);
+  };
 
   const runDaily = async () => {
     const r = await api('/sim/run-daily', { method: 'POST' });
@@ -19,7 +32,7 @@ export default function Account() {
 
   const logout = () => { session.token = null; nav('/login', { replace: true }); };
 
-  useLive(() => { api('/me').then(setMe).catch(() => {}); }); // live updates
+  useLive(() => { api('/me').then(setMe).catch(() => {}); api('/me/agreements').then(setDocs).catch(() => {}); }); // live updates
 
   return (
     <>
@@ -56,6 +69,21 @@ export default function Account() {
             </div>
           </div>
         )}
+
+        {docs.length > 0 && (
+          <>
+            <h2 className="h2">Agreements</h2>
+            <div className="list-card">
+              {docs.map((a) => (
+                <button key={a.id} className="row" onClick={() => view(a)}>
+                  <span className="row-icon"><Icon name="doc" /></span>
+                  <div className="row-main"><b>{a.title}</b><small>Signed {new Date(a.accepted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · v{a.version}</small></div>
+                  <Icon name="chevron" size={18} />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         </section>
 
         <section>
@@ -76,6 +104,9 @@ export default function Account() {
         <button className="btn-ghost" onClick={logout}>Log out</button>
         </section>
       </div>
+      <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.doc?.title || 'Agreement'}>
+        {open && <SignedDocView data={open} downloading={downloading} onDownload={() => download(open.id)} />}
+      </Sheet>
       <Toast msg={toast} />
     </>
   );

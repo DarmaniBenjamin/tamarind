@@ -193,3 +193,30 @@ ALTER TABLE users ADD CONSTRAINT users_status_check
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status_before_block TEXT;  -- restored on unblock
+
+-- Agreements are now of two kinds: 'account' (signed at sign-up) and 'card' (signed to get the card).
+-- content is an exact copy of the text that was signed; its SHA-256 is text_sha256.
+ALTER TABLE agreements ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'card';
+ALTER TABLE agreements ADD COLUMN IF NOT EXISTS content TEXT;
+
+-- Signed agreements can never be edited. The only delete allowed is the account-terms copy of a
+-- customer being deleted from the admin portal (which switches this on for that one transaction).
+-- Cardholder agreements can never be deleted at all.
+CREATE OR REPLACE FUNCTION agreements_guard() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND OLD.kind = 'account' AND current_setting('tamarind.deleting_customer', true) = 'on' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'agreements are append-only';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS agreements_no_change ON agreements;
+CREATE TRIGGER agreements_no_change BEFORE UPDATE OR DELETE ON agreements
+  FOR EACH ROW EXECUTE FUNCTION agreements_guard();
+
+-- Monthly plans: a Pay in 4 purchase switched to 3-24 monthly payments with interest.
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS term_months INTEGER;            -- NULL = Pay in 4
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS interest_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS monthly_rate_pct NUMERIC(5,2);
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS converted_at TIMESTAMPTZ;
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS plan_agreement_id INTEGER REFERENCES agreements(id);

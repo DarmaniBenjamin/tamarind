@@ -191,3 +191,19 @@
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
   .lp-reveal { opacity: 1; transform: none; }
 }
+
+/* Calculator: Pay in 4 / Monthly */
+.lp-mode { display: inline-flex; padding: 4px; border-radius: 99px; background: var(--surface-2); margin-bottom: 18px; }
+.lp-mode button { padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; color: var(--muted); transition: background 0.2s, color 0.2s; }
+.lp-mode button.on { background: #fff; color: #14132a; }
+.lp-terms { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 22px; }
+.lp-terms button { padding: 10px 0; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 14px; transition: all 0.15s; }
+.lp-terms button.on { border-color: var(--violet-2); background: rgba(108, 92, 245, 0.2); box-shadow: inset 0 0 0 1px var(--violet-2); }
+.lp-terms button:disabled { opacity: 0.35; cursor: not-allowed; }
+.lp-monthly { margin-top: 16px; padding: 16px; border-radius: 16px; background: rgba(108, 92, 245, 0.14); animation: fade 0.25s ease; }
+.lp-monthly div { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lp-monthly b { font-size: 30px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.lp-monthly span { color: #cfcdea; }
+.lp-monthly p { margin-top: 8px; color: #bebcdc; font-size: 14px; line-height: 1.5; }
+.lp-monthly-empty { margin-top: 16px; padding: 16px; border-radius: 16px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
+.lp-calc-note.muted-note { font-size: 13px; color: var(--muted); }

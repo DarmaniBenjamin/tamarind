@@ -21,6 +21,8 @@ const P = {
   x: 'M6 6l12 12M18 6 6 18',
   check: 'm5 12 5 5 9-10',
   store: 'M4 9 5.5 4h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6',
+  download: 'M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14',
+  doc: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
 };
 
 export function Icon({ name, size = 22, stroke = 1.8, ...rest }) {

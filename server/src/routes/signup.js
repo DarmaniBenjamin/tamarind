@@ -7,6 +7,7 @@ import { q, tx } from '../db.js';
 import { sign } from '../auth.js';
 import { audit } from '../lib/ledger.js';
 import { normalizePhone } from './api.js';
+import { ACCOUNT_TERMS, ACCOUNT_HASH, checkSignature, recordSignature } from '../lib/agreement.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -61,6 +62,9 @@ r.post('/verify', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Account terms shown during sign-up. They must be signed before the account is created.
+r.get('/terms', (_req, res) => res.json({ ...ACCOUNT_TERMS, sha256: ACCOUNT_HASH }));
+
 // Employer list for the sign-up form.
 r.get('/employers', wrap(async (_req, res) => {
   const { rows } = await q('SELECT id, name FROM employers ORDER BY name');
@@ -110,7 +114,8 @@ r.post('/signup', wrap(async (req, res) => {
   const salaryDeduction = !!b.salaryDeduction && !!employerId; // only possible with a partner employer
   if (!/^\d{4}$/.test(String(b.passcode || ''))) throw fail(400, 'Choose a 4-digit passcode');
   if (/^(\d)\1{3}$/.test(b.passcode) || ['1234', '4321', '0123'].includes(b.passcode)) throw fail(400, 'Choose a harder passcode');
-  if (!b.agree) throw fail(400, 'Please accept the terms to continue');
+  const fullName = `${first} ${last}`;
+  checkSignature('account', b.terms, fullName);
 
   const hash = await bcrypt.hash(String(b.passcode), 10);
   const user = await tx(async (c) => {
@@ -120,9 +125,11 @@ r.post('/signup', wrap(async (req, res) => {
       `INSERT INTO users (full_name, phone, email, passcode_hash, status, employer_id, employer_other, salary_deduction,
                           date_of_birth, parish, id_type, id_number, monthly_income_cents, agreed_terms_at)
        VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,now()) RETURNING id, full_name`,
-      [`${first} ${last}`, phone, email || null, hash, employerId, employerOther, salaryDeduction,
+      [fullName, phone, email || null, hash, employerId, employerOther, salaryDeduction,
         b.dob, b.parish, b.idType, idNumber, income]
     );
+    await recordSignature(c, { userId: u.id, kind: 'account', signature: b.terms.signature, req });
+    await audit(c, `user:${u.id}`, 'terms_accepted', { userId: u.id, version: ACCOUNT_TERMS.version });
     await audit(c, `user:${u.id}`, 'application_submitted', { userId: u.id });
     return u;
   });
