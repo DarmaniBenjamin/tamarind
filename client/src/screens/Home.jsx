@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, money } from '../api.js';
-import { Avatar, Icon, Skeleton, TopBar, Wordmark } from '../ui.jsx';
+import { Avatar, Icon, Sheet, Skeleton, TopBar, Wordmark } from '../ui.jsx';
 
 export default function Home() {
   const nav = useNavigate();
   const [me, setMe] = useState(null);
   const [stores, setStores] = useState([]);
   const [search, setSearch] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const [open, setOpen] = useState(null);
 
   useEffect(() => {
     api('/me').then(setMe).catch(() => {});
@@ -16,6 +18,13 @@ export default function Home() {
 
   const month = new Date().toLocaleDateString('en-US', { month: 'long' });
   const late = me?.lateCount > 0;
+
+  // Search filters the partner stores right here on Home.
+  const matches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? stores.filter((s) => (s.name + ' ' + s.category).toLowerCase().includes(q)) : stores;
+  }, [stores, search]);
+  const shown = search || showAll ? matches : matches.slice(0, 6);
 
   return (
     <>
@@ -30,7 +39,7 @@ export default function Home() {
           <><Skeleton h={150} /><Skeleton h={150} /></>
         ) : (
           <>
-            <Link to="/shop" className="hero-card">
+            <Link to="/card" className="hero-card">
               <div className="hero-label"><Icon name="bolt" size={16} /> Your purchasing power</div>
               <div className="hero-amount">{money(me.power, { whole: true })}</div>
               <span className={'chip ' + (late ? 'chip-red' : 'chip-violet')}>
@@ -48,25 +57,28 @@ export default function Home() {
         )}
       </div>
 
-      <form className="search" onSubmit={(e) => { e.preventDefault(); nav(`/shop?q=${encodeURIComponent(search)}`); }}>
+      <form className="search" onSubmit={(e) => e.preventDefault()}>
         <Icon name="search" size={20} />
-        <input placeholder="Search stores and items" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="Search partner stores" value={search} onChange={(e) => setSearch(e.target.value)} />
       </form>
 
       <section className="panel">
         <div className="section-head">
           <h3><Icon name="clock" size={18} /> Pay in 4 at partner stores</h3>
-          <Link to="/shop" className="see-all">See all</Link>
+          {!search && stores.length > 6 && (
+            <button className="see-all" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Show less' : 'See all'}</button>
+          )}
         </div>
         <div className="store-grid">
-          {stores.slice(0, 6).map((s) => (
-            <Link key={s.id} to={`/shop?store=${s.id}`} className="store-tile">
+          {shown.map((s) => (
+            <button key={s.id} className="store-tile" onClick={() => setOpen(s)}>
               <div className="store-tile-top"><Avatar name={s.name} color={s.color} size={34} /><b>{s.name}</b></div>
               <span>{s.offer}</span>
-            </Link>
+            </button>
           ))}
           {!stores.length && [1, 2, 3, 4].map((i) => <Skeleton key={i} h={78} />)}
         </div>
+        {search && !matches.length && <p className="muted center pad">No partner stores match “{search}”.</p>}
 
         <Link to="/card" className="promo">
           <div>
@@ -76,6 +88,20 @@ export default function Home() {
           <div className="mini-card"><Wordmark size={13} /></div>
         </Link>
       </section>
+
+      <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name}>
+        {open && (
+          <div className="store-sheet">
+            <Avatar name={open.name} color={open.color} size={72} />
+            <p className="chip chip-violet">{open.offer}</p>
+            <ol className="how">
+              <li><b>Shop as normal</b> in store or online.</li>
+              <li><b>Pay with your Tamarind Card.</b> We pay the store in full.</li>
+              <li><b>25% today,</b> then 3 payments every 2 weeks. No interest.</li>
+            </ol>
+          </div>
+        )}
+      </Sheet>
     </>
   );
 }

@@ -113,6 +113,7 @@ h1, h2, h3, p { margin: 0; }
 .section-head h3, .section-title { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .section-title { margin: 22px 0 12px; }
 .see-all { color: var(--muted); font-size: 14px; }
+.store-tile { text-align: left; }
 .h2 { font-size: 20px; font-weight: 700; margin: 22px 0 12px; letter-spacing: -0.01em; }
 
 .store-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -183,14 +184,7 @@ h1, h2, h3, p { margin: 0; }
 .total { margin: 14px 0 10px; color: var(--muted); font-size: 14px; }
 .total b { color: var(--text); }
 
-/* ---------- Shop ---------- */
-.cat-row { position: relative; display: flex; gap: 4px; overflow-x: auto; padding: 0 10px 16px; scrollbar-width: none; }
-.cat { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #d9d7f2; padding: 6px 0; border-radius: 14px; }
-.cat.active { background: rgba(255, 255, 255, 0.1); color: #fff; }
-.circle-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 8px; }
-.circle-store { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; text-align: center; color: #d9d7f2; line-height: 1.2; }
-.circle-store .avatar { font-size: 20px !important; }
-
+/* ---------- Store details sheet ---------- */
 .store-sheet { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 4px 0 10px; }
 .store-sheet .chip { align-self: center; }
 .how { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 12px; color: #d9d7f2; line-height: 1.4; }
@@ -251,7 +245,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Tab bar ---------- */
 .tabbar {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 480px; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   padding: 8px 6px calc(env(safe-area-inset-bottom) + 8px);
   background: rgba(13, 12, 29, 0.92); backdrop-filter: blur(16px); border-top: 1px solid var(--line);
 }

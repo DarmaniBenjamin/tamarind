@@ -75,7 +75,6 @@ export function TopBar({ title, children, back }) {
 export function TabBar() {
   const tabs = [
     ['/', 'home', 'Home'],
-    ['/shop', 'shop', 'Shop'],
     ['/card', 'card', 'Card'],
     ['/manage', 'manage', 'Manage'],
     ['/account', 'account', 'Account'],

@@ -6,7 +6,6 @@ import { session } from './api.js';
 import { TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
-import Shop from './screens/Shop.jsx';
 import Card from './screens/Card.jsx';
 import Manage from './screens/Manage.jsx';
 import Account from './screens/Account.jsx';
@@ -30,7 +29,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Route path="/terminal" element={<Terminal />} />
         <Route element={<AppShell />}>
           <Route path="/" element={<Home />} />
-          <Route path="/shop" element={<Shop />} />
           <Route path="/card" element={<Card />} />
           <Route path="/manage" element={<Manage />} />
           <Route path="/account" element={<Account />} />
