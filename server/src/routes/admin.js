@@ -282,7 +282,7 @@ r.get('/settings', wrap(async (_req, res) => {
 r.put('/settings', wrap(async (req, res) => {
   const b = req.body || {};
   const next = {};
-  for (const key of ['monthlyPlansEnabled', 'interestEnabled']) {
+  for (const key of ['monthlyPlansEnabled', 'interestEnabled', 'phoneCodes']) {
     if (key in b) {
       if (typeof b[key] !== 'boolean') throw fail(400, 'Invalid setting');
       next[key] = b[key];

@@ -1,15 +1,21 @@
 // Small fetch wrapper: adds the login token, throws readable errors.
 import { useEffect, useState } from 'react';
 
-// Is this a demo server? (DEMO_MODE in the server's .env). Asked once per page load.
-let demoAsk;
-export const getDemo = () => (demoAsk ||= fetch('/api/config')
-  .then((r) => (r.ok ? r.json() : {})).then((c) => c.demo === true).catch(() => false));
+// Server settings the app needs before login: { demo, phoneCodes }. Asked once per page load.
+// demo: DEMO_MODE in the server's .env. phoneCodes: sign-up texts a code (admin Settings).
+let configAsk;
+export const getConfig = () => (configAsk ||= fetch('/api/config')
+  .then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+// null while loading, then the config.
+export function useConfig() {
+  const [config, setConfig] = useState(null);
+  useEffect(() => { getConfig().then(setConfig); }, []);
+  return config;
+}
 // null while loading, then true or false.
 export function useDemo() {
-  const [demo, setDemo] = useState(null);
-  useEffect(() => { getDemo().then(setDemo); }, []);
-  return demo;
+  const config = useConfig();
+  return config ? config.demo === true : null;
 }
 
 export const session = {

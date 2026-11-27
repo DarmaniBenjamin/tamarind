@@ -1,7 +1,7 @@
 // New customer application: a few short steps, one question group per screen.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { api, money, session } from '../api.js';
+import { api, getConfig, money, session } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
 import { IdPhotos } from './IdPhotos.jsx';
 import { SignDocument } from './SignDoc.jsx';
@@ -61,7 +61,9 @@ export default function Signup() {
   const nav = useNavigate();
   const location = useLocation();
   const startPhone = location.state?.phone || '';
-  const [step, setStep] = useState(startPhone ? 'code' : 'phone');
+  const [step, setStep] = useState(startPhone ? 'about' : 'phone');
+  const [codes, setCodes] = useState(false); // sign-up texts a code (switched on in admin Settings)
+  const steps = codes ? STEPS : STEPS.filter((s) => s !== 'code');
   const [dir, setDir] = useState('fwd');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -83,7 +85,12 @@ export default function Signup() {
   const [terms, setTerms] = useState(null); // Account Terms, signed before the account is created
   useEffect(() => { api('/auth/employers').then(setEmployers).catch(() => {}); }, []);
   useEffect(() => { api('/auth/terms').then(setTerms).catch(() => {}); }, []);
-  useEffect(() => { if (startPhone) sendCode(startPhone); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    getConfig().then((c) => {
+      setCodes(!!c.phoneCodes);
+      if (c.phoneCodes && startPhone) { setStep('code'); sendCode(startPhone); }
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (resendIn <= 0) return undefined;
     const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
@@ -91,12 +98,12 @@ export default function Signup() {
   }, [resendIn]);
 
   const go = (to, direction = 'fwd') => { setError(''); setDir(direction); setStep(to); window.scrollTo(0, 0); };
-  const idx = STEPS.indexOf(step);
+  const idx = steps.indexOf(step);
   const back = () => {
     if (step === 'passcode' && pass1.length === 4) { setPass1(''); setPass2(''); setError(''); return; }
     if (step === 'photos') return; // application is already sent
-    if (idx === 0 || (step === 'code' && startPhone)) return nav('/login');
-    go(STEPS[idx - 1], 'back');
+    if (idx === 0 || (startPhone && step === (codes ? 'code' : 'about'))) return nav('/login');
+    go(steps[idx - 1], 'back');
   };
 
   async function sendCode(phone = f.phone, email = '') {
@@ -119,6 +126,7 @@ export default function Signup() {
       if (tenDigits(f.phone).length !== 10) throw new Error('Enter your 10-digit number');
       const r = await api('/auth/check', { method: 'POST', body: { phone: f.phone } });
       if (r.exists) { session.phone = tenDigits(f.phone); nav('/login', { replace: true }); return; }
+      if (!codes) return go('about');
       const sent = await sendCode();
       if (sent === true) return go('code');
       if (sent === 'not-sent') { // the text couldn't be sent: go on and offer email instead
@@ -189,7 +197,8 @@ export default function Signup() {
 
   const partner = f.employerId && f.employerId !== 'other';
   const employerName = partner ? employers.find((e) => String(e.id) === String(f.employerId))?.name : f.employerOther;
-  const progress = Math.min(idx, STEPS.length - 2) / (STEPS.length - 2);
+  const total = steps.length - 2; // the photos and done screens aren't counted
+  const progress = Math.min(idx, total) / total;
 
   return (
     <div className="signup">
@@ -197,7 +206,7 @@ export default function Signup() {
         <header className="signup-head">
           <button className="icon-btn" onClick={back} aria-label="Back" disabled={step === 'photos'} style={step === 'photos' ? { visibility: 'hidden' } : undefined}><Icon name="back" /></button>
           <div className="signup-progress" aria-hidden="true"><span style={{ width: `${Math.max(progress, 0.06) * 100}%` }} /></div>
-          <span className="muted small">{Math.min(idx + 1, 8)}/8</span>
+          <span className="muted small">{Math.min(idx + 1, total)}/{total}</span>
         </header>
       )}
 
@@ -205,7 +214,7 @@ export default function Signup() {
         {step === 'phone' && (
           <form onSubmit={(e) => { e.preventDefault(); next.phone(); }}>
             <h1>What's your number?</h1>
-            <p className="muted">We'll text you a code to check it's you.</p>
+            <p className="muted">{codes ? "We'll text you a code to check it's you." : "You'll use it to log in."}</p>
             <div className="phone-input big"><span>+1</span>
               <input inputMode="tel" autoFocus autoComplete="tel-national" placeholder="473 000 0000" value={f.phone}
                 onChange={(e) => setF((v) => ({ ...v, phone: e.target.value.replace(/[^\d ]/g, '') }))} />

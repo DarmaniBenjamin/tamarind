@@ -8,6 +8,7 @@ import { sign } from '../auth.js';
 import { audit } from '../lib/ledger.js';
 import { normalizePhone } from './api.js';
 import { sendEmail, sendSms } from '../lib/notify.js';
+import { getSettings } from '../lib/settings.js';
 import { ACCOUNT_TERMS, ACCOUNT_HASH, checkSignature, recordSignature } from '../lib/agreement.js';
 
 const r = Router();
@@ -97,7 +98,8 @@ r.post('/signup', wrap(async (req, res) => {
   const b = req.body || {};
   const phone = normalizePhone(b.phone);
   if (!validPhone(phone)) throw fail(400, 'Enter a 10-digit phone number');
-  checkCode(phone, b.code);
+  // The texted code is only checked when it's switched on in admin Settings.
+  if ((await getSettings()).phoneCodes) checkCode(phone, b.code);
 
   const first = String(b.firstName || '').trim();
   const last = String(b.lastName || '').trim();

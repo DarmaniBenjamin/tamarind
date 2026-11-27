@@ -7,6 +7,7 @@ export const DEFAULTS = {
   interestEnabled: false,      // charge interest on new monthly plans (Pay in 4 is always interest-free)
   monthlyRatePct: 1,           // interest per month, % of the amount being paid over time
   merchantFeePct: Number(process.env.MERCHANT_FEE_PERCENT || 5), // what stores pay you per purchase
+  phoneCodes: false,           // text a code at sign-up to prove the number is theirs (needs SMS set up)
 };
 
 // Limits for what can be saved.

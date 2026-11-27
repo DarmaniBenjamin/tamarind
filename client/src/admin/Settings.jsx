@@ -50,6 +50,7 @@ export default function Settings() {
         interestEnabled: form.interestEnabled,
         monthlyRatePct: Number(form.monthlyRatePct),
         merchantFeePct: Number(form.merchantFeePct),
+        phoneCodes: form.phoneCodes,
       } });
       await load();
       setToast('Settings saved');
@@ -118,6 +119,16 @@ export default function Settings() {
             </label>
             <p className="muted small">On a EC$1,000 purchase you keep {money(Math.round(100000 * (Number(form.merchantFeePct) || 0) / 100))}.</p>
           </div>
+        </section>
+
+        <section className="setting-card">
+          <label className="setting-row">
+            <span><b>Text a code at sign-up</b>
+              <small>{form.phoneCodes
+                ? 'New customers must enter a code texted to their phone. Make sure texts work first (Texts and email, below).'
+                : "Off: people sign up without a code. Call the number before you approve someone, to check it's really theirs."}</small></span>
+            <input type="checkbox" className="switch" checked={!!form.phoneCodes} onChange={set('phoneCodes')} aria-label="Text a code at sign-up" />
+          </label>
         </section>
 
         <p className="muted small"><Icon name="check" size={14} /> Pay in 4 is always interest-free, as the cardholder agreement promises.</p>

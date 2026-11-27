@@ -49,7 +49,11 @@ r.get('/plan-terms', wrap(async (_req, res) => {
 }));
 
 // Public: whether this server is a demo (shows demo logins and the store terminal).
-r.get('/config', (_req, res) => res.json({ demo: process.env.DEMO_MODE !== 'false' }));
+// Also whether sign-up asks for a texted code (admin Settings).
+r.get('/config', wrap(async (_req, res) => {
+  const s = await getSettings();
+  res.json({ demo: process.env.DEMO_MODE !== 'false', phoneCodes: !!s.phoneCodes });
+}));
 
 // Public: partner stores for the landing page (no login needed).
 r.get('/stores', wrap(async (_req, res) => {
