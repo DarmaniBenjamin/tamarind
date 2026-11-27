@@ -129,3 +129,9 @@ button.row:disabled { opacity: 0.6; }
 @media (max-width: 480px) {
   .admin-grid { grid-template-columns: 1fr; }
 }
+
+/* Application details */
+.app-head { margin-top: 18px; }
+.app-details .row { padding: 10px 14px; }
+.app-details .row-main small { font-size: 12px; }
+.suggest { margin: -4px 0 8px; }

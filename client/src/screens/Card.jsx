@@ -10,7 +10,8 @@ export default function Card() {
   const [txns, setTxns] = useState(null);
   const [toast, setToast] = useState('');
 
-  const load = (show = reveal) => api(`/card${show ? '?reveal=1' : ''}`).then(setCard).catch(() => {});
+  // card === false means no card yet (application still being reviewed).
+  const load = (show = reveal) => api(`/card${show ? '?reveal=1' : ''}`).then(setCard).catch(() => setCard(false));
   useEffect(() => { load(); api('/transactions').then(setTxns).catch(() => setTxns([])); }, []); // eslint-disable-line
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2500); };
@@ -33,7 +34,14 @@ export default function Card() {
       <TopBar title="Card" />
 
       <div className="split">
-      {!card ? <div className="pad"><Skeleton h={200} /></div> : (
+      {card === false ? (
+        <div className="pad">
+          <div className="tcard placeholder">
+            <div className="tcard-top"><Wordmark size={22} /></div>
+            <p>Your card appears here once your application is approved.</p>
+          </div>
+        </div>
+      ) : !card ? <div className="pad"><Skeleton h={200} /></div> : (
         <div className="pad">
           <div className={'tcard' + (frozen ? ' frozen' : '')}>
             <div className="tcard-top">

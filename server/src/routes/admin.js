@@ -95,7 +95,7 @@ r.get('/customers', wrap(async (req, res) => {
   const search = String(req.query.q || '').trim();
   const { rows } = await q(
     `SELECT u.id, u.full_name, u.phone, u.email, u.status, u.credit_limit_cents, u.salary_deduction, u.created_at,
-            e.name AS employer,
+            COALESCE(e.name, u.employer_other) AS employer,
             COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status<>'paid'),0)::int AS owed,
             COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late'),0)::int AS overdue
        FROM users u
@@ -104,7 +104,7 @@ r.get('/customers', wrap(async (req, res) => {
        LEFT JOIN installments i ON i.plan_id=p.id
       WHERE ($1::text IS NULL OR u.status=$1)
         AND ($2 = '' OR u.full_name ILIKE '%' || $2 || '%' OR u.phone LIKE '%' || $2 || '%')
-      GROUP BY u.id, e.name
+      GROUP BY u.id, e.name, u.employer_other
       ORDER BY (u.status='pending') DESC, u.created_at DESC`,
     [status, search]
   );
@@ -115,7 +115,10 @@ r.get('/customers/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   const { rows: [u] } = await q(
     `SELECT u.id, u.full_name, u.phone, u.email, u.status, u.credit_limit_cents, u.salary_deduction, u.created_at,
-            e.name AS employer
+            COALESCE(e.name, u.employer_other) AS employer, (u.employer_id IS NOT NULL) AS partner_employer,
+            u.date_of_birth, date_part('year', age(u.date_of_birth))::int AS age, u.parish, u.id_type,
+            CASE WHEN u.id_number IS NULL THEN NULL ELSE '•••• ' || RIGHT(u.id_number, 4) END AS id_masked,
+            u.monthly_income_cents, u.agreed_terms_at
        FROM users u LEFT JOIN employers e ON e.id=u.employer_id WHERE u.id=$1`, [id]
   );
   if (!u) throw fail(404, 'Customer not found');

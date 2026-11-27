@@ -4,6 +4,14 @@ import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { adminApi, dateTime, statusChip } from './adminApi.js';
 
+const ID_LABELS = { national_id: 'National ID', passport: 'Passport', drivers_licence: "Driver's licence" };
+
+// Starting limit suggestion: 20% of monthly income, rounded to EC$50, between EC$200 and EC$1,500.
+const suggestLimit = (incomeCents) => {
+  if (!incomeCents) return 500;
+  return Math.min(1500, Math.max(200, Math.round((incomeCents / 100) * 0.2 / 50) * 50));
+};
+
 const METHODS = [['cash', 'Cash at the office'], ['salary_deduction', 'Salary deduction'], ['bank_transfer', 'Bank transfer']];
 
 export default function Customer() {
@@ -18,7 +26,7 @@ export default function Customer() {
 
   const load = () => adminApi(`/customers/${id}`).then((d) => {
     setC(d);
-    setLimit(d.status === 'pending' ? '500' : String(d.credit_limit_cents / 100));
+    setLimit(d.status === 'pending' ? String(suggestLimit(d.monthly_income_cents)) : String(d.credit_limit_cents / 100));
   }).catch((e) => setError(e.message));
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -50,8 +58,21 @@ export default function Customer() {
             </div>
           </div>
 
+          {c.id_type && (
+            <>
+              <h2 className="h2 app-head">Application</h2>
+              <div className="list-card app-details">
+                <div className="row"><div className="row-main"><small>Age</small><b>{c.age} · born {shortDate(c.date_of_birth)}</b></div></div>
+                <div className="row"><div className="row-main"><small>Parish</small><b>{c.parish}</b></div></div>
+                <div className="row"><div className="row-main"><small>ID</small><b>{ID_LABELS[c.id_type] || c.id_type} {c.id_masked}</b></div></div>
+                <div className="row"><div className="row-main"><small>Monthly income</small><b>{money(c.monthly_income_cents, { whole: true })}</b></div></div>
+                <div className="row"><div className="row-main"><small>Agreed to terms</small><b>{c.agreed_terms_at ? dateTime(c.agreed_terms_at) : '—'}</b></div></div>
+              </div>
+              <h2 className="h2">Account</h2>
+            </>
+          )}
           <div className="list-card">
-            <div className="row"><div className="row-main"><b>Employer</b><small>{c.employer || 'Not linked'}</small></div></div>
+            <div className="row"><div className="row-main"><b>Employer</b><small>{c.employer || 'Not linked'}{c.employer && !c.partner_employer ? ' · not a partner' : ''}</small></div></div>
             <div className="row"><div className="row-main"><b>Salary deduction</b><small>Payments taken from pay on payday</small></div>
               <span className={'chip ' + (c.salary_deduction ? 'chip-green' : 'chip-violet')}>{c.salary_deduction ? 'On' : 'Off'}</span></div>
             <div className="row"><div className="row-main"><b>Owes</b><small>All unpaid instalments</small></div><b>{money(c.owed)}</b></div>
@@ -78,6 +99,9 @@ export default function Customer() {
                   {busy === 'limit' ? <Spinner /> : pending ? 'Approve' : 'Save limit'}
                 </button>
               </form>
+              {pending && c.monthly_income_cents && (
+                <p className="muted small suggest">Suggested {money(suggestLimit(c.monthly_income_cents) * 100, { whole: true })}: 20% of monthly income, capped at EC$1,500 to start.</p>
+              )}
               <div className="admin-actions">
                 {pending && (
                   <button className="btn-ghost" disabled={busy === 'decline'}

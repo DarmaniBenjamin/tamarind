@@ -61,8 +61,9 @@ r.get('/me', wrap(async (req, res) => {
     power,
     dueThisMonth: due.this_month,
     lateCount: due.late,
-    employer: u.employer,
+    employer: u.employer || u.employer_other,
     salaryDeduction: u.salary_deduction,
+    appliedAt: u.created_at,
   });
 }));
 

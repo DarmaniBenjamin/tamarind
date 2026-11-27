@@ -1,7 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, money } from '../api.js';
+import { api, money, shortDate } from '../api.js';
 import { Avatar, CountUp, Icon, Sheet, Skeleton, TopBar, Wordmark } from '../ui.jsx';
+
+// Shown instead of the money cards while an application is waiting or was declined.
+function ApplicationStatus({ me }) {
+  if (me.status === 'closed') {
+    return (
+      <div className="status-card">
+        <span className="status-icon bad"><Icon name="x" size={22} stroke={2.4} /></span>
+        <h2>We couldn't approve your application</h2>
+        <p className="muted">This can change as your situation changes. Contact us if you think something is wrong.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="status-card">
+      <span className="status-icon"><Icon name="clock" size={22} stroke={2.2} /></span>
+      <h2>We're reviewing your application</h2>
+      <p className="muted">Usually within one business day. We'll text you when it's done.</p>
+      <ol className="status-steps">
+        <li className="done"><span><Icon name="check" size={14} stroke={3} /></span>Application sent{me.appliedAt ? ` · ${shortDate(me.appliedAt)}` : ''}</li>
+        <li className="now"><span />Review in progress</li>
+        <li><span />Card ready to use</li>
+      </ol>
+    </div>
+  );
+}
 
 export default function Home() {
   const nav = useNavigate();
@@ -39,6 +64,11 @@ export default function Home() {
         <button className="icon-btn" aria-label="Settings" onClick={() => nav('/account')}><Icon name="gear" /></button>
       </TopBar>
 
+      {me && (me.status === 'pending' || me.status === 'closed') ? (
+        <div className="pad">
+          <ApplicationStatus me={me} />
+        </div>
+      ) : (
       <div className="hero-scroll">
         {!me ? (
           <><Skeleton h={150} /><Skeleton h={150} /></>
@@ -61,6 +91,7 @@ export default function Home() {
           </>
         )}
       </div>
+      )}
 
       <form className="search" onSubmit={(e) => e.preventDefault()}>
         <Icon name="search" size={20} />

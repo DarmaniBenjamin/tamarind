@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, session } from '../api.js';
-import { Icon, Wordmark } from '../ui.jsx';
+import { Icon, Spinner, Wordmark } from '../ui.jsx';
 
 const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'],
   ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
@@ -13,6 +13,22 @@ export default function Login() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
+  const [checking, setChecking] = useState(false);
+
+  // New number: go to sign-up. Known number: ask for the passcode.
+  const continuePhone = async () => {
+    if (phone.replace(/\D/g, '').length < 7) return;
+    setChecking(true);
+    setError('');
+    try {
+      const r = await api('/auth/check', { method: 'POST', body: { phone } });
+      if (r.exists) setStep('passcode');
+      else nav('/signup', { state: { phone } });
+    } catch (e) {
+      setError(e.message);
+    }
+    setChecking(false);
+  };
 
   useEffect(() => {
     if (code.length !== 4) return;
@@ -52,14 +68,16 @@ export default function Login() {
       <div className="login">
         <div className="login-brand"><Wordmark size={40} /></div>
         <p className="login-tag">Shop now. Pay in 4.<br />No hidden fees.</p>
-        <form className="login-phone" onSubmit={(e) => { e.preventDefault(); if (phone.replace(/\D/g, '').length >= 7) setStep('passcode'); }}>
+        <form className="login-phone" onSubmit={(e) => { e.preventDefault(); continuePhone(); }}>
           <label htmlFor="phone">Mobile number</label>
           <div className="phone-input">
             <span>+1</span>
             <input id="phone" inputMode="tel" autoFocus placeholder="473 000 0000"
               value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, ''))} />
           </div>
-          <button className="btn-primary" type="submit">Continue</button>
+          {error && <p className="error">{error}</p>}
+          <button className="btn-primary" type="submit" disabled={checking}>{checking ? <Spinner /> : 'Continue'}</button>
+          <p className="muted small center">New here? Enter your number to apply.</p>
           <p className="muted small center">Demo login: 473 000 0000 · passcode 1234</p>
         </form>
       </div>

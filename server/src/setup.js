@@ -72,10 +72,16 @@ await tx(async (c) => {
   await payInstallment(c, { installmentId: first.id, userId: user.id, source: 'salary_deduction' });
 
   // Two applications waiting for approval.
-  for (const [name, phone] of [['Kezia Charles', '4734445555'], ['Marlon Joseph', '4736667777']]) {
+  const applicants = [
+    ['Kezia Charles', '4734445555', '1996-04-12', 'St. George', 'national_id', 'GD1996041201', 380000, emp.id, null, true],
+    ['Marlon Joseph', '4736667777', '2001-09-30', 'St. Andrew', 'drivers_licence', 'DL55821', 240000, null, 'Grand Anse Car Rentals', false],
+  ];
+  for (const [name, phone, dob, parish, idType, idNo, income, empId, empOther, sd] of applicants) {
     await c.query(
-      `INSERT INTO users (full_name, phone, passcode_hash, status, employer_id) VALUES ($1,$2,$3,'pending',$4)`,
-      [name, phone, hash, emp.id]
+      `INSERT INTO users (full_name, phone, passcode_hash, status, employer_id, employer_other, salary_deduction,
+                          date_of_birth, parish, id_type, id_number, monthly_income_cents, agreed_terms_at)
+       VALUES ($1,$2,$3,'pending',$4,$5,$6,$7,$8,$9,$10,$11,now())`,
+      [name, phone, hash, empId, empOther, sd, dob, parish, idType, idNo, income]
     );
   }
 

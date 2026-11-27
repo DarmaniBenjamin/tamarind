@@ -130,6 +130,15 @@ DROP TRIGGER IF EXISTS audit_no_change ON audit_log;
 CREATE TRIGGER audit_no_change BEFORE UPDATE OR DELETE ON audit_log
   FOR EACH ROW EXECUTE FUNCTION block_changes();
 
+-- Sign-up details (added after the first version, so existing databases get them too).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS parish TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_type TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS id_number TEXT;          -- encrypt this before going live
+ALTER TABLE users ADD COLUMN IF NOT EXISTS monthly_income_cents INTEGER;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS employer_other TEXT;     -- when the employer isn't a partner
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agreed_terms_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_user ON authorizations(user_id);

@@ -7,6 +7,7 @@ import './motion.css';
 import { session } from './api.js';
 import { TopNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
+import Signup from './screens/Signup.jsx';
 import Home from './screens/Home.jsx';
 import Card from './screens/Card.jsx';
 import Manage from './screens/Manage.jsx';
@@ -40,6 +41,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
         <Route path="/terminal" element={<Terminal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>
