@@ -347,7 +347,7 @@ r.get('/employers/:id/payroll.csv', wrap(async (req, res) => {
     'Content-Disposition': `attachment; filename="Tamarind-Deductions-${fileSafe(list.employer.name)}-${list.through}.csv"`,
     'Cache-Control': 'private, no-store',
   });
-  res.send('\uFEFF' + lines.join('\r\n') + '\r\n');
+  res.send('﻿' + lines.join('\r\n') + '\r\n');
 }));
 
 // Printable deduction list to send to the employer.

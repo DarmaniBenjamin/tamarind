@@ -9,6 +9,8 @@ import { DOCS, checkSignature, recordSignature, signedText, normName } from '../
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
 import { eligibility, quote, schedule, planAgreement, todayInGrenada, TERMS, CONVERT_DAYS } from '../lib/longplans.js';
 import { getSettings, effectiveRate } from '../lib/settings.js';
+import { AUTHORITY_TEXT, deductionAuthority, sendDeductionAuthorityPdf } from '../lib/payroll.js';
+import { loadReceipt, sendReceiptPdf } from '../lib/receipt.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -73,7 +75,7 @@ r.use(requireUser);
 // ---- Home screen summary ----
 r.get('/me', wrap(async (req, res) => {
   const { rows: [u] } = await q(
-    `SELECT u.*, e.name AS employer FROM users u LEFT JOIN employers e ON e.id=u.employer_id WHERE u.id=$1`,
+    `SELECT u.*, e.name AS employer, COALESCE(e.active, false) AS employer_active FROM users u LEFT JOIN employers e ON e.id=u.employer_id WHERE u.id=$1`,
     [req.userId]
   );
   const power = await purchasingPower({ query: q }, req.userId);
@@ -85,7 +87,8 @@ r.get('/me', wrap(async (req, res) => {
   );
   const { rows: [due] } = await q(
     `SELECT COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late' OR date_trunc('month', i.due_date) = date_trunc('month', CURRENT_DATE)),0)::int AS this_month,
-            COUNT(*) FILTER (WHERE i.status='late')::int AS late
+            COUNT(*) FILTER (WHERE i.status='late')::int AS late,
+            COUNT(*) FILTER (WHERE i.amount_cents > 0)::int AS open
        FROM installments i JOIN plans p ON p.id=i.plan_id
       WHERE p.user_id=$1 AND i.status<>'paid'`, [req.userId]
   );
@@ -112,6 +115,10 @@ r.get('/me', wrap(async (req, res) => {
     lateCount: due.late,
     employer: u.employer || u.employer_other,
     salaryDeduction: u.salary_deduction,
+    salaryDeductionSince: u.salary_deduction ? u.salary_deduction_since : null,
+    // Salary deduction is possible when the customer works for a partner employer.
+    canSalaryDeduct: !!u.employer_id && u.employer_active,
+    owesAnything: due.open > 0,
     appliedAt: u.created_at,
     idPhotos: docs.map((d) => d.kind),
     idReviewNote: u.id_review_note,
@@ -256,7 +263,7 @@ r.get('/plans', wrap(async (req, res) => {
       paidPayments: paid + 1,
       remaining: items.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
       installments: items.map((i) => ({
-        id: i.id, seq: i.seq, dueDate: i.due_date, amount: i.amount_cents, status: i.status, paidAt: i.paid_at,
+        id: i.id, seq: i.seq, dueDate: i.due_date, amount: i.amount_cents, status: i.status, paidAt: i.paid_at, paidVia: i.paid_via,
         // The customer's latest "I've paid": pending (waiting for staff) or rejected (with the reason).
         report: i.status !== 'paid' && i.report_status && i.report_status !== 'confirmed' ? { status: i.report_status, note: i.report_note } : null,
       })),
@@ -395,6 +402,54 @@ r.post('/installments/:id/report', wrap(async (req, res) => {
     await audit(c, `user:${req.userId}`, 'payment_reported', { userId: req.userId, installmentId: i.id, amountCents: i.amount_cents, method });
   });
   res.json({ ok: true });
+}));
+
+// Receipt for a payment, as a PDF.
+r.get('/installments/:id/receipt.pdf', wrap(async (req, res) => {
+  sendReceiptPdf(res, await loadReceipt(Number(req.params.id), req.userId));
+}));
+
+// ---- Salary deduction ----
+// The wording the customer signs to turn it on.
+r.get('/me/salary-deduction', wrap(async (req, res) => {
+  const { rows: [u] } = await q(
+    `SELECT u.full_name, e.name AS employer FROM users u LEFT JOIN employers e ON e.id=u.employer_id AND e.active WHERE u.id=$1`, [req.userId]
+  );
+  if (!u.employer) throw fail(400, 'Salary deduction is only for people who work for a Tamarind partner employer');
+  res.json({ employer: u.employer, name: u.full_name, text: AUTHORITY_TEXT({ full_name: u.full_name, employer: u.employer }) });
+}));
+
+// Turn it on (signed by typing your full name) or off. It can only be turned off once nothing is owed,
+// because the authority lasts until everything is paid (Cardholder Agreement, section 7).
+r.put('/me/salary-deduction', wrap(async (req, res) => {
+  const on = req.body.on === true;
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query(
+      `SELECT u.id, u.full_name, u.salary_deduction, e.id AS employer_id FROM users u
+         LEFT JOIN employers e ON e.id=u.employer_id AND e.active WHERE u.id=$1 FOR UPDATE OF u`, [req.userId]
+    );
+    if (on === u.salary_deduction) return;
+    if (on) {
+      if (!u.employer_id) throw fail(400, 'Salary deduction is only for people who work for a Tamarind partner employer');
+      if (normName(req.body.signature) !== normName(u.full_name)) throw fail(400, `Type your full name exactly as: ${u.full_name}`);
+      await c.query(
+        `UPDATE users SET salary_deduction=true, salary_deduction_since=now(), salary_deduction_signature=$2, salary_deduction_ip=$3 WHERE id=$1`,
+        [u.id, String(req.body.signature).trim().replace(/\s+/g, ' '), req.ip]
+      );
+    } else {
+      const { rows: [open] } = await c.query(
+        `SELECT 1 FROM installments i JOIN plans p ON p.id=i.plan_id WHERE p.user_id=$1 AND i.status<>'paid' AND i.amount_cents > 0 LIMIT 1`, [u.id]
+      );
+      if (open) throw fail(400, 'It stays on until your payments are done, as your agreement says. If you have left your job, contact Tamarind.');
+      await c.query('UPDATE users SET salary_deduction=false WHERE id=$1', [u.id]);
+    }
+    await audit(c, `user:${u.id}`, on ? 'salary_deduction_on' : 'salary_deduction_off', { userId: u.id });
+  });
+  res.json({ ok: true });
+}));
+
+r.get('/me/salary-deduction.pdf', wrap(async (req, res) => {
+  sendDeductionAuthorityPdf(res, await deductionAuthority(req.userId));
 }));
 
 // DEMO ONLY: pay instantly without any money moving. On a live server payments are confirmed by staff.

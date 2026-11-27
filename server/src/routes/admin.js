@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { q, tx } from '../db.js';
-import { signAdmin, requireAdmin } from '../auth.js';
+import { signAdmin, requireAdmin, ownerOnly } from '../auth.js';
 import { payInstallment, refundPlan } from '../lib/loans.js';
 import { audit, post } from '../lib/ledger.js';
 import { filePath, removeFile } from '../lib/documents.js';
@@ -10,6 +10,8 @@ import { DOCS, signedText } from '../lib/agreement.js';
 import { sendAgreementPdf } from '../lib/agreementPdf.js';
 import { LIMITS, getSettings } from '../lib/settings.js';
 import partners from './partners.js';
+import staff from './staff.js';
+import { loadReceipt, sendReceiptPdf } from '../lib/receipt.js';
 import { randomInt } from 'node:crypto';
 import { weakPasscode } from './api.js';
 
@@ -34,16 +36,26 @@ r.post('/login', wrap(async (req, res) => {
     return res.status(401).json({ error: 'Wrong email or password' });
   }
   attempts.delete(email);
-  await tx((c) => audit(c, `admin:${admin.id}`, 'admin_login', { ip: req.ip }));
-  res.json({ token: signAdmin(admin.id), name: admin.name });
+  if (!admin.active) return res.status(403).json({ error: 'This login is turned off. Ask an owner to turn it back on.' });
+  await tx(async (c) => {
+    await c.query('UPDATE admins SET last_login_at=now() WHERE id=$1', [admin.id]);
+    await audit(c, `admin:${admin.id}`, 'admin_login', { ip: req.ip });
+  });
+  res.json({ token: signAdmin(admin.id), name: admin.name, role: admin.role });
 }));
 
 r.use(requireAdmin);
 const actor = (req) => `admin:${req.adminId}`;
+// View-only logins can look at everything but change nothing (except their own password).
+r.use((req, res, next) => {
+  if (req.method === 'GET' || req.adminRole !== 'viewer' || req.path === '/me/password') return next();
+  res.status(403).json({ error: 'Your login can only view. Ask an owner if something needs changing.' });
+});
+r.use(staff); // staff logins and your own password
 r.use(partners); // stores, employers, payroll deductions, text/email check
 
 r.get('/me', wrap(async (req, res) => {
-  const { rows: [a] } = await q('SELECT id, name, email FROM admins WHERE id=$1', [req.adminId]);
+  const { rows: [a] } = await q('SELECT id, name, email, role FROM admins WHERE id=$1', [req.adminId]);
   if (!a) throw fail(401, 'Please log in again');
   res.json(a);
 }));
@@ -82,12 +94,18 @@ r.get('/overview', wrap(async (_req, res) => {
        LEFT JOIN installments i ON i.id = (a.details->>'installmentId')::int
        LEFT JOIN plans ip ON ip.id = i.plan_id
        LEFT JOIN users iu ON iu.id = ip.user_id
-      WHERE a.action NOT IN ('login', 'admin_login', 'store_login', 'id_photo_viewed', 'agreement_viewed', 'payroll_list_downloaded')
+      WHERE a.action NOT IN ('login', 'admin_login', 'store_login', 'employer_login', 'id_photo_viewed', 'agreement_viewed', 'payroll_list_downloaded')
       ORDER BY a.id DESC LIMIT 12`
   );
   const { rows: [pr] } = await q(`SELECT COUNT(*)::int AS n FROM payment_reports WHERE status='pending'`);
+  const { rows: employerChecks } = await q(
+    `SELECT e.id, e.name, COUNT(*)::int AS n, SUM(er.amount_cents)::int AS amount_cents
+       FROM employer_remittances er JOIN employers e ON e.id=er.employer_id
+      WHERE er.status='pending' GROUP BY e.id ORDER BY e.name`
+  );
   res.json({
     paymentsToCheck: pr.n,
+    employerPaymentsToCheck: employerChecks,
     customers: c,
     outstanding: m.outstanding,
     overdue: m.overdue,
@@ -127,7 +145,7 @@ r.get('/customers', wrap(async (req, res) => {
 r.get('/customers/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   const { rows: [u] } = await q(
-    `SELECT u.id, u.full_name, u.phone, u.email, u.status, u.credit_limit_cents, u.salary_deduction, u.created_at,
+    `SELECT u.id, u.full_name, u.phone, u.email, u.status, u.credit_limit_cents, u.salary_deduction, u.salary_deduction_since, u.created_at,
             COALESCE(e.name, u.employer_other) AS employer, (u.employer_id IS NOT NULL) AS partner_employer,
             u.date_of_birth, date_part('year', age(u.date_of_birth))::int AS age, u.parish, u.id_type,
             CASE WHEN u.id_number IS NULL THEN NULL ELSE '•••• ' || RIGHT(u.id_number, 4) END AS id_masked,
@@ -144,7 +162,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
        FROM plans p JOIN merchants m ON m.id=p.merchant_id WHERE p.user_id=$1 ORDER BY p.id DESC`, [id]
   );
   const { rows: inst } = await q(
-    `SELECT i.id, i.plan_id, i.seq, i.due_date, i.amount_cents, i.status, i.paid_at
+    `SELECT i.id, i.plan_id, i.seq, i.due_date, i.amount_cents, i.status, i.paid_at, i.paid_via
        FROM installments i JOIN plans p ON p.id=i.plan_id WHERE p.user_id=$1 ORDER BY i.due_date, i.seq`, [id]
   );
   const { rows: documents } = await q(
@@ -288,7 +306,7 @@ r.get('/settings', wrap(async (_req, res) => {
   res.json({ settings, limits: LIMITS, earned, plans });
 }));
 
-r.put('/settings', wrap(async (req, res) => {
+r.put('/settings', ownerOnly, wrap(async (req, res) => {
   const b = req.body || {};
   const next = {};
   for (const key of ['monthlyPlansEnabled', 'interestEnabled', 'phoneCodes']) {
@@ -396,7 +414,7 @@ r.post('/customers/:id/unblock', wrap(async (req, res) => {
 // Delete: removes the customer and their ID photos for good. Only allowed if they never
 // borrowed and never signed the agreement. Anyone with history must be blocked instead,
 // because those records are your evidence and the ledger can never be changed.
-r.delete('/customers/:id', wrap(async (req, res) => {
+r.delete('/customers/:id', ownerOnly, wrap(async (req, res) => {
   const id = Number(req.params.id);
   const files = [];
   await tx(async (c) => {
@@ -552,6 +570,29 @@ r.post('/installments/:id/record-payment', wrap(async (req, res) => {
   if (!method) throw fail(400, 'Choose how it was paid');
   const result = await tx((c) => payInstallment(c, { installmentId: Number(req.params.id), source: `${actor(req)}:${method}` }));
   res.json(result);
+}));
+
+
+// Receipt for one payment, as a PDF.
+r.get('/installments/:id/receipt.pdf', wrap(async (req, res) => {
+  sendReceiptPdf(res, await loadReceipt(Number(req.params.id)));
+}));
+
+// Turn off salary deduction, for example when the customer has left that job. Only the customer
+// can turn it on (in the app), because it needs their signature. The reason is kept as a note.
+r.post('/customers/:id/salary-deduction/off', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = String(req.body.reason || '').trim().slice(0, 200);
+  if (reason.length < 3) throw fail(400, 'Say why, for example "Left this job"');
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT salary_deduction FROM users WHERE id=$1 FOR UPDATE', [id]);
+    if (!u) throw fail(404, 'Customer not found');
+    if (!u.salary_deduction) throw fail(400, 'Salary deduction is already off');
+    await c.query('UPDATE users SET salary_deduction=false WHERE id=$1', [id]);
+    await c.query('INSERT INTO customer_notes (user_id, admin_id, body) VALUES ($1,$2,$3)', [id, req.adminId, `Salary deduction turned off: ${reason}`]);
+    await audit(c, actor(req), 'salary_deduction_off', { userId: id, reason });
+  });
+  res.json({ ok: true });
 }));
 
 export default r;
