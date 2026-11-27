@@ -3,11 +3,13 @@
 // after the admin login check.
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import PDFDocument from 'pdfkit';
 import { q, tx } from '../db.js';
+import { ownerOnly } from '../auth.js';
 import { payInstallment } from '../lib/loans.js';
 import { audit, post } from '../lib/ledger.js';
 import { emailReady, sendEmail, sendSms, smsProvider } from '../lib/notify.js';
+import { getSettings } from '../lib/settings.js';
+import { deductionAuthority, payrollList, sendDeductionAuthorityPdf, sendPayrollCsv, sendPayrollPdf, today } from '../lib/payroll.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -26,9 +28,6 @@ const toCents = (v, what = 'an amount') => {
   if (!Number.isFinite(cents) || cents <= 0 || cents > 100_000_000) throw fail(400, `Enter ${what}`);
   return cents;
 };
-
-// Today in Grenada as YYYY-MM-DD.
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Grenada' });
 
 // =====================================================================
 // Stores
@@ -99,7 +98,7 @@ r.put('/stores/:id', wrap(async (req, res) => {
 }));
 
 // Only a store that never made a sale can be deleted. Others are turned off.
-r.delete('/stores/:id', wrap(async (req, res) => {
+r.delete('/stores/:id', ownerOnly, wrap(async (req, res) => {
   const id = Number(req.params.id);
   await tx(async (c) => {
     const { rows: [m] } = await c.query('SELECT name FROM merchants WHERE id=$1 FOR UPDATE', [id]);
@@ -139,50 +138,57 @@ r.get('/stores/:id', wrap(async (req, res) => {
   res.json({ ...store, logins, payouts, recent_sales: recentSales, deletable });
 }));
 
-// ---- Store logins ----
-r.post('/stores/:id/logins', wrap(async (req, res) => {
-  const merchantId = Number(req.params.id);
-  const name = text(req.body.name, 80);
-  const email = text(req.body.email, 120).toLowerCase();
-  const password = String(req.body.password || '');
-  if (name.length < 2) throw fail(400, "Enter the person's name");
-  if (!validEmail(email)) throw fail(400, 'Enter a valid email address');
-  if (password.length < 8) throw fail(400, 'The password must be at least 8 characters');
-  const hash = await bcrypt.hash(password, 10);
-  await tx(async (c) => {
-    const { rows: [m] } = await c.query('SELECT 1 FROM merchants WHERE id=$1', [merchantId]);
-    if (!m) throw fail(404, 'Store not found');
-    const { rows: [taken] } = await c.query('SELECT 1 FROM store_logins WHERE email=$1', [email]);
-    if (taken) throw fail(400, 'That email already has a store login');
-    const { rows: [l] } = await c.query(
-      'INSERT INTO store_logins (merchant_id, name, email, password_hash) VALUES ($1,$2,$3,$4) RETURNING id',
-      [merchantId, name, email, hash]
-    );
-    await audit(c, actor(req), 'store_login_added', { merchantId, loginId: l.id, email });
-  });
-  res.json({ ok: true });
-}));
+// ---- Portal logins: store staff (/store) and employer payroll staff (/employer) ----
+// Same rules for both: a name, an email to log in with, a password of 8+ characters.
+// Logins are never deleted (sales and remittances keep who made them); they are turned off instead.
+function loginRoutes({ kind, path, table, parent, parentTable, missing }) {
+  r.post(`/${path}/:id/logins`, wrap(async (req, res) => {
+    const parentId = Number(req.params.id);
+    const name = text(req.body.name, 80);
+    const email = text(req.body.email, 120).toLowerCase();
+    const password = String(req.body.password || '');
+    if (name.length < 2) throw fail(400, "Enter the person's name");
+    if (!validEmail(email)) throw fail(400, 'Enter a valid email address');
+    if (password.length < 8) throw fail(400, 'The password must be at least 8 characters');
+    const hash = await bcrypt.hash(password, 10);
+    await tx(async (c) => {
+      const { rows: [found] } = await c.query(`SELECT 1 FROM ${parentTable} WHERE id=$1`, [parentId]);
+      if (!found) throw fail(404, missing);
+      const { rows: [taken] } = await c.query(`SELECT 1 FROM ${table} WHERE email=$1`, [email]);
+      if (taken) throw fail(400, `That email already has a ${kind} login`);
+      const { rows: [l] } = await c.query(
+        `INSERT INTO ${table} (${parent}, name, email, password_hash) VALUES ($1,$2,$3,$4) RETURNING id`,
+        [parentId, name, email, hash]
+      );
+      await audit(c, actor(req), `${kind}_login_added`, { [kind === 'store' ? 'merchantId' : 'employerId']: parentId, loginId: l.id, email });
+    });
+    res.json({ ok: true });
+  }));
 
-// Turn a login on/off or set a new password.
-r.put('/stores/:id/logins/:loginId', wrap(async (req, res) => {
-  const merchantId = Number(req.params.id);
-  const loginId = Number(req.params.loginId);
-  await tx(async (c) => {
-    const { rows: [l] } = await c.query('SELECT * FROM store_logins WHERE id=$1 AND merchant_id=$2 FOR UPDATE', [loginId, merchantId]);
-    if (!l) throw fail(404, 'Login not found');
-    if (req.body.password !== undefined) {
-      const password = String(req.body.password);
-      if (password.length < 8) throw fail(400, 'The password must be at least 8 characters');
-      await c.query('UPDATE store_logins SET password_hash=$2 WHERE id=$1', [loginId, await bcrypt.hash(password, 10)]);
-      await audit(c, actor(req), 'store_login_password_set', { merchantId, loginId });
-    }
-    if (typeof req.body.active === 'boolean' && req.body.active !== l.active) {
-      await c.query('UPDATE store_logins SET active=$2 WHERE id=$1', [loginId, req.body.active]);
-      await audit(c, actor(req), req.body.active ? 'store_login_turned_on' : 'store_login_turned_off', { merchantId, loginId });
-    }
-  });
-  res.json({ ok: true });
-}));
+  // Turn a login on/off or set a new password.
+  r.put(`/${path}/:id/logins/:loginId`, wrap(async (req, res) => {
+    const parentId = Number(req.params.id);
+    const loginId = Number(req.params.loginId);
+    const ref = { [kind === 'store' ? 'merchantId' : 'employerId']: parentId, loginId };
+    await tx(async (c) => {
+      const { rows: [l] } = await c.query(`SELECT * FROM ${table} WHERE id=$1 AND ${parent}=$2 FOR UPDATE`, [loginId, parentId]);
+      if (!l) throw fail(404, 'Login not found');
+      if (req.body.password !== undefined) {
+        const password = String(req.body.password);
+        if (password.length < 8) throw fail(400, 'The password must be at least 8 characters');
+        await c.query(`UPDATE ${table} SET password_hash=$2 WHERE id=$1`, [loginId, await bcrypt.hash(password, 10)]);
+        await audit(c, actor(req), `${kind}_login_password_set`, ref);
+      }
+      if (typeof req.body.active === 'boolean' && req.body.active !== l.active) {
+        await c.query(`UPDATE ${table} SET active=$2 WHERE id=$1`, [loginId, req.body.active]);
+        await audit(c, actor(req), req.body.active ? `${kind}_login_turned_on` : `${kind}_login_turned_off`, ref);
+      }
+    });
+    res.json({ ok: true });
+  }));
+}
+loginRoutes({ kind: 'store', path: 'stores', table: 'store_logins', parent: 'merchant_id', parentTable: 'merchants', missing: 'Store not found' });
+loginRoutes({ kind: 'employer', path: 'employers', table: 'employer_logins', parent: 'employer_id', parentTable: 'employers', missing: 'Employer not found' });
 
 // ---- Payouts: money sent to the store for its sales ----
 r.post('/stores/:id/payouts', wrap(async (req, res) => {
@@ -221,7 +227,9 @@ const EMPLOYER_STATS = `
             COUNT(u.id)::int AS customers,
             COUNT(u.id) FILTER (WHERE u.salary_deduction)::int AS deduction_customers,
             COALESCE((SELECT SUM(i.amount_cents) FROM installments i JOIN plans p ON p.id=i.plan_id JOIN users du ON du.id=p.user_id
-                       WHERE du.employer_id=e.id AND du.salary_deduction AND i.status<>'paid' AND i.due_date <= $1::date), 0)::int AS due_cents
+                       WHERE du.employer_id=e.id AND du.salary_deduction AND i.status<>'paid' AND i.due_date <= $1::date), 0)::int AS due_cents,
+            (SELECT COUNT(*)::int FROM employer_remittances er WHERE er.employer_id=e.id AND er.status='pending') AS to_confirm,
+            (SELECT COUNT(*)::int FROM employer_logins el WHERE el.employer_id=e.id AND el.active) AS logins
        FROM employers e LEFT JOIN users u ON u.employer_id=e.id`;
 
 r.get('/employers', wrap(async (_req, res) => {
@@ -232,7 +240,16 @@ r.get('/employers', wrap(async (_req, res) => {
 r.get('/employers/:id', wrap(async (req, res) => {
   const { rows: [e] } = await q(`${EMPLOYER_STATS} WHERE e.id=$2 GROUP BY e.id`, [today(), Number(req.params.id)]);
   if (!e) throw fail(404, 'Employer not found');
-  res.json({ ...e, deletable: e.customers === 0 });
+  const { rows: logins } = await q(
+    'SELECT id, name, email, active, last_login_at, created_at FROM employer_logins WHERE employer_id=$1 ORDER BY active DESC, name', [e.id]
+  );
+  const { rows: remittances } = await q(
+    `SELECT er.id, er.pay_date, er.amount_cents, cardinality(er.installment_ids)::int AS count, er.reference, er.note, er.status,
+            er.received_cents, er.review_note, er.reviewed_at, er.created_at, el.name AS sent_by, a.name AS reviewed_by
+       FROM employer_remittances er LEFT JOIN employer_logins el ON el.id=er.login_id LEFT JOIN admins a ON a.id=er.reviewed_by
+      WHERE er.employer_id=$1 ORDER BY (er.status='pending') DESC, er.id DESC LIMIT 20`, [e.id]
+  );
+  res.json({ ...e, logins, remittances, deletable: e.customers === 0 && remittances.length === 0 });
 }));
 
 function employerFields(b) {
@@ -272,56 +289,21 @@ r.put('/employers/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-r.delete('/employers/:id', wrap(async (req, res) => {
+r.delete('/employers/:id', ownerOnly, wrap(async (req, res) => {
   const id = Number(req.params.id);
   await tx(async (c) => {
     const { rows: [e] } = await c.query('SELECT name FROM employers WHERE id=$1 FOR UPDATE', [id]);
     if (!e) throw fail(404, 'Employer not found');
     const { rows: [used] } = await c.query('SELECT 1 FROM users WHERE employer_id=$1 LIMIT 1', [id]);
     if (used) throw fail(400, 'Customers work here, so this employer can only be turned off');
+    const { rows: [sent] } = await c.query('SELECT 1 FROM employer_remittances WHERE employer_id=$1 LIMIT 1', [id]);
+    if (sent) throw fail(400, 'This employer has sent payments, so it can only be turned off');
+    await c.query('DELETE FROM employer_logins WHERE employer_id=$1', [id]);
     await c.query('DELETE FROM employers WHERE id=$1', [id]);
     await audit(c, actor(req), 'employer_deleted', { employerId: id, name: e.name });
   });
   res.json({ ok: true });
 }));
-
-// DATE columns come back as JS Dates at local midnight; format them without a timezone shift.
-const isoDay = (d) => (d instanceof Date
-  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  : String(d).slice(0, 10));
-
-// Everything the employer should take from pay on (or before) the pay date: every unpaid payment
-// of customers who signed up for salary deduction, due on or before that date (overdue ones too).
-async function payrollList(employerId, through) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(through) || Number.isNaN(Date.parse(through))) throw fail(400, 'Choose a pay date');
-  const { rows: [employer] } = await q('SELECT id, name, pay_cycle, contact_name, phone, email FROM employers WHERE id=$1', [employerId]);
-  if (!employer) throw fail(404, 'Employer not found');
-  const { rows } = await q(
-    `SELECT i.id, i.amount_cents, i.due_date, i.status, i.seq, p.id AS plan_id,
-            m.name AS store,
-            u.id AS user_id, u.full_name, u.phone,
-            CASE WHEN u.id_number IS NULL THEN NULL ELSE RIGHT(u.id_number, 4) END AS id_last4
-       FROM installments i
-       JOIN plans p ON p.id=i.plan_id
-       JOIN users u ON u.id=p.user_id
-       JOIN merchants m ON m.id=p.merchant_id
-      WHERE u.employer_id=$1 AND u.salary_deduction AND i.status<>'paid' AND i.due_date <= $2::date
-      ORDER BY u.full_name, i.due_date, i.id`, [employerId, through]
-  );
-  const people = [];
-  for (const row of rows) {
-    let p = people.find((x) => x.user_id === row.user_id);
-    if (!p) people.push(p = { user_id: row.user_id, full_name: row.full_name, phone: row.phone, id_last4: row.id_last4, total_cents: 0, items: [] });
-    p.total_cents += row.amount_cents;
-    p.items.push({ id: row.id, amount_cents: row.amount_cents, due_date: isoDay(row.due_date), status: row.status, store: row.store });
-  }
-  const total = people.reduce((s, p) => s + p.total_cents, 0);
-  return { employer, through, people, total_cents: total, count: rows.length };
-}
-
-const ec = (c) => `EC$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const dashed = (p) => String(p).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3');
-const fileSafe = (s) => s.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 r.get('/employers/:id/payroll', wrap(async (req, res) => {
   res.json(await payrollList(Number(req.params.id), String(req.query.through || today())));
@@ -330,87 +312,15 @@ r.get('/employers/:id/payroll', wrap(async (req, res) => {
 // Spreadsheet for the employer's payroll person (opens in Excel / Google Sheets).
 r.get('/employers/:id/payroll.csv', wrap(async (req, res) => {
   const list = await payrollList(Number(req.params.id), String(req.query.through || today()));
-  const cell = (v) => {
-    const s = String(v ?? '');
-    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // stop spreadsheet formulas
-    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
-  const lines = [['Employee', 'Phone', 'ID ending', 'Amount to deduct (EC$)', 'Payments included'].map(cell).join(',')];
-  for (const p of list.people) {
-    lines.push([p.full_name, dashed(p.phone), p.id_last4 || '', (p.total_cents / 100).toFixed(2),
-      p.items.map((i) => `${i.store} due ${isoDay(i.due_date)}${i.status === 'late' ? ' (overdue)' : ''}`).join('; ')].map(cell).join(','));
-  }
-  lines.push(['Total', '', '', (list.total_cents / 100).toFixed(2), ''].map(cell).join(','));
   await tx((c) => audit(c, actor(req), 'payroll_list_downloaded', { employerId: list.employer.id, through: list.through, format: 'csv' }));
-  res.set({
-    'Content-Type': 'text/csv; charset=utf-8',
-    'Content-Disposition': `attachment; filename="Tamarind-Deductions-${fileSafe(list.employer.name)}-${list.through}.csv"`,
-    'Cache-Control': 'private, no-store',
-  });
-  res.send('﻿' + lines.join('\r\n') + '\r\n');
+  sendPayrollCsv(res, list);
 }));
 
 // Printable deduction list to send to the employer.
 r.get('/employers/:id/payroll.pdf', wrap(async (req, res) => {
   const list = await payrollList(Number(req.params.id), String(req.query.through || today()));
   await tx((c) => audit(c, actor(req), 'payroll_list_downloaded', { employerId: list.employer.id, through: list.through, format: 'pdf' }));
-  const pdf = new PDFDocument({ size: 'LETTER', margins: { top: 56, bottom: 56, left: 56, right: 56 },
-    info: { Title: `Salary deductions - ${list.employer.name}`, Author: 'Tamarind' } });
-  res.set({
-    'Content-Type': 'application/pdf',
-    'Content-Disposition': `attachment; filename="Tamarind-Deductions-${fileSafe(list.employer.name)}-${list.through}.pdf"`,
-    'Cache-Control': 'private, no-store',
-  });
-  pdf.pipe(res);
-  const INK = '#14132a';
-  const MUTED = '#6b6990';
-  const left = 56;
-  const width = pdf.page.width - 112;
-  const payDate = new Date(list.through + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-
-  pdf.font('Helvetica-Bold').fontSize(20).fillColor(INK).text('tamarind', { continued: true }).fillColor('#5a44f0').text('.');
-  pdf.moveDown(0.6);
-  pdf.font('Helvetica-Bold').fontSize(16).fillColor(INK).text('Salary deductions');
-  pdf.font('Helvetica').fontSize(10.5).fillColor(MUTED)
-    .text(`${list.employer.name}  |  Pay date ${payDate}  |  Prepared ${new Date().toLocaleDateString('en-US', { timeZone: 'America/Grenada', year: 'numeric', month: 'long', day: 'numeric' })}`);
-  pdf.moveDown(0.6);
-  pdf.font('Helvetica').fontSize(10).fillColor(INK).text(
-    'Please deduct the amounts below from these employees\' pay, as they agreed in writing when they signed up with Tamarind, '
-    + 'and send the total to Tamarind. Contact us if an employee has left or the amount cannot be deducted.', { width, lineGap: 2 });
-  pdf.moveDown(1);
-
-  const cols = [
-    { label: 'Employee', w: 0.34 }, { label: 'Phone', w: 0.18 }, { label: 'ID ending', w: 0.12 },
-    { label: 'Payments', w: 0.14, right: true }, { label: 'Deduct', w: 0.22, right: true },
-  ];
-  const row = (cells, { bold = false, color = INK, line = true } = {}) => {
-    if (pdf.y > pdf.page.height - 90) pdf.addPage();
-    const y = pdf.y;
-    let x = left;
-    pdf.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10).fillColor(color);
-    cells.forEach((c, i) => {
-      const w = cols[i].w * width;
-      pdf.text(c, x + 4, y, { width: w - 8, align: cols[i].right ? 'right' : 'left', lineBreak: false, ellipsis: true });
-      x += w;
-    });
-    pdf.y = y + 20;
-    if (line) pdf.moveTo(left, pdf.y - 5).lineTo(left + width, pdf.y - 5).lineWidth(0.5).strokeColor('#dcdaf0').stroke();
-  };
-  row(cols.map((c) => c.label), { bold: true, color: MUTED });
-  if (!list.people.length) {
-    pdf.font('Helvetica').fontSize(10.5).fillColor(MUTED).text('Nothing to deduct for this pay date.', left + 4, pdf.y + 4);
-    pdf.moveDown(1);
-  }
-  for (const p of list.people) {
-    row([p.full_name, dashed(p.phone), p.id_last4 ? `...${p.id_last4}` : '-', String(p.items.length), ec(p.total_cents)]);
-  }
-  pdf.moveDown(0.2);
-  row(['Total', '', '', String(list.count), ec(list.total_cents)], { bold: true, line: false });
-  pdf.moveDown(2);
-  pdf.font('Helvetica').fontSize(9).fillColor(MUTED).text(
-    'This list is confidential. It contains personal information shared under the customers\' signed salary deduction consent.',
-    left, pdf.y, { width });
-  pdf.end();
+  sendPayrollPdf(res, list, { payTo: (await getSettings()).payBank });
 }));
 
 // The employer sent the money: mark the chosen payments paid.
@@ -435,6 +345,62 @@ r.post('/employers/:id/payroll/paid', wrap(async (req, res) => {
     return { count: rows.length, total_cents: total };
   });
   res.json(done);
+}));
+
+// ---- The employer said they sent the money (employer portal): check it arrived ----
+async function pendingRemittance(c, employerId, remittanceId) {
+  const { rows: [rm] } = await c.query(
+    'SELECT * FROM employer_remittances WHERE id=$1 AND employer_id=$2 FOR UPDATE', [remittanceId, employerId]
+  );
+  if (!rm) throw fail(404, 'Payment not found');
+  if (rm.status !== 'pending') throw fail(400, 'This was already checked. Reload the page.');
+  return rm;
+}
+
+// Money is in: mark every listed payment that's still unpaid as paid by salary deduction.
+r.post('/employers/:id/remittances/:rid/confirm', wrap(async (req, res) => {
+  const employerId = Number(req.params.id);
+  const done = await tx(async (c) => {
+    const rm = await pendingRemittance(c, employerId, Number(req.params.rid));
+    const { rows } = await c.query(
+      `SELECT i.id, i.amount_cents FROM installments i JOIN plans p ON p.id=i.plan_id JOIN users u ON u.id=p.user_id
+        WHERE i.id = ANY($1) AND u.employer_id=$2 AND i.status<>'paid' ORDER BY i.id`, [rm.installment_ids, employerId]
+    );
+    let total = 0;
+    for (const i of rows) {
+      await payInstallment(c, { installmentId: i.id, source: `${actor(req)}:salary_deduction` });
+      total += i.amount_cents;
+    }
+    await c.query(
+      `UPDATE employer_remittances SET status='confirmed', received_cents=$2, reviewed_by=$3, reviewed_at=now() WHERE id=$1`,
+      [rm.id, total, req.adminId]
+    );
+    await audit(c, actor(req), 'remittance_confirmed', { employerId, remittanceId: rm.id, count: rows.length, amountCents: total });
+    return { count: rows.length, total_cents: total, already_paid: rm.installment_ids.length - rows.length };
+  });
+  res.json(done);
+}));
+
+// Not found: nothing is marked paid. The employer sees the note in their portal.
+r.post('/employers/:id/remittances/:rid/reject', wrap(async (req, res) => {
+  const employerId = Number(req.params.id);
+  const note = text(req.body.note, 200);
+  if (note.length < 3) throw fail(400, 'Say what was wrong, so the employer can fix it');
+  await tx(async (c) => {
+    const rm = await pendingRemittance(c, employerId, Number(req.params.rid));
+    await c.query(
+      `UPDATE employer_remittances SET status='rejected', review_note=$2, reviewed_by=$3, reviewed_at=now() WHERE id=$1`,
+      [rm.id, note, req.adminId]
+    );
+    await audit(c, actor(req), 'remittance_rejected', { employerId, remittanceId: rm.id });
+  });
+  res.json({ ok: true });
+}));
+
+// The customer's signed salary deduction authority, to give their employer.
+r.get('/customers/:id/salary-deduction.pdf', wrap(async (req, res) => {
+  const a = await deductionAuthority(Number(req.params.id));
+  sendDeductionAuthorityPdf(res, a);
 }));
 
 // =====================================================================
