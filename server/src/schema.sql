@@ -152,6 +152,22 @@ CREATE TABLE IF NOT EXISTS id_documents (
 CREATE INDEX IF NOT EXISTS idx_docs_user ON id_documents(user_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS id_review_note TEXT;  -- set when staff ask for new photos
 
+-- Signed cardholder agreements. Never changed or deleted: legal evidence of what was agreed.
+CREATE TABLE IF NOT EXISTS agreements (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  version     TEXT NOT NULL,
+  text_sha256 TEXT NOT NULL,   -- fingerprint of the exact text the customer saw
+  signature   TEXT NOT NULL,   -- the full name they typed
+  ip          TEXT,
+  user_agent  TEXT,
+  accepted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_agreements_user ON agreements(user_id);
+DROP TRIGGER IF EXISTS agreements_no_change ON agreements;
+CREATE TRIGGER agreements_no_change BEFORE UPDATE OR DELETE ON agreements
+  FOR EACH ROW EXECUTE FUNCTION block_changes();
+
 CREATE INDEX IF NOT EXISTS idx_inst_plan ON installments(plan_id);
 CREATE INDEX IF NOT EXISTS idx_plans_user ON plans(user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_user ON authorizations(user_id);

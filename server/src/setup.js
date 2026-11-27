@@ -6,11 +6,12 @@ import bcrypt from 'bcryptjs';
 import { pool, tx } from './db.js';
 import { authorize, payInstallment, markLate } from './lib/loans.js';
 import { newCardNumber } from './lib/cards.js';
+import { VERSION, HASH } from './lib/agreement.js';
 
 const reset = process.argv.includes('--reset');
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, users,
+  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, id_documents, agreements, users,
     merchants, employers, ledger_entries, audit_log, admins CASCADE`);
   console.log('Dropped all tables');
 }
@@ -62,6 +63,8 @@ await tx(async (c) => {
   const card = newCardNumber();
   await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)',
     [user.id, card.number, card.expiry, card.cvv]);
+  await c.query('INSERT INTO agreements (user_id, version, text_sha256, signature, ip) VALUES ($1,$2,$3,$4,$5)',
+    [user.id, VERSION, HASH, 'Demo Customer', 'seed']);
 
   // A bit of history so the app isn't empty.
   const a = await authorize(c, { cardNumber: card.number, merchantId: 1, amountCents: 60000 });
@@ -90,6 +93,8 @@ await tx(async (c) => {
     `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id)
      VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2) RETURNING id`, [hash, emp.id]
   );
+  await c.query('INSERT INTO agreements (user_id, version, text_sha256, signature, ip) VALUES ($1,$2,$3,$4,$5)',
+    [late.id, VERSION, HASH, 'Shania Mitchell', 'seed']);
   const lateCard = newCardNumber();
   await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)',
     [late.id, lateCard.number, lateCard.expiry, lateCard.cvv]);

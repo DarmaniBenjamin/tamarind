@@ -448,3 +448,40 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .photo-text em { font-style: normal; font-weight: 400; color: var(--muted); }
 .photo-text small { color: var(--muted); font-size: 13px; line-height: 1.35; }
 .status-btn { display: grid; place-items: center; margin-top: 18px; }
+
+/* ---------- Locked (not verified) and card activation ---------- */
+.locked { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 36px 20px; margin-top: 8px;
+  border-radius: 22px; background: var(--surface); border: 1px solid var(--line); animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.locked h2 { font-size: 20px; margin-top: 6px; }
+.locked .muted { line-height: 1.45; max-width: 360px; }
+.locked-icon { width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; background: rgba(108, 92, 245, 0.2); color: #c9c2ff; }
+.locked-icon.bad { background: rgba(255, 93, 108, 0.18); color: var(--red); }
+.locked-btn { display: grid; place-items: center; margin-top: 10px; }
+.locked-top { height: calc(env(safe-area-inset-top) + 20px); }
+.activate { display: flex; flex-direction: column; gap: 6px; }
+.tcard.placeholder.ready { border-style: solid; border-color: rgba(47, 212, 122, 0.4); }
+.activate-banner { display: flex; align-items: center; gap: 12px; margin: 0 16px 14px; padding: 14px; border-radius: 18px;
+  background: linear-gradient(135deg, rgba(47, 212, 122, 0.18), rgba(108, 92, 245, 0.18)); border: 1px solid rgba(47, 212, 122, 0.35);
+  position: relative; animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; transition: transform 0.14s ease; }
+.activate-banner:active { transform: scale(0.98); }
+.activate-banner > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.activate-banner small { color: #d9d7f2; font-size: 13px; }
+.verify-row { margin-bottom: 4px; }
+
+/* ---------- Agreement ---------- */
+.agreement-page .signup-step { gap: 10px; }
+.agreement-text {
+  max-height: 46vh; overflow-y: auto; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line);
+  font-size: 14px; line-height: 1.55; color: #dcdaf5; outline: none;
+}
+.agreement-text:focus-visible { border-color: var(--violet-2); }
+.agreement-text h3 { font-size: 15px; color: #fff; margin: 16px 0 6px; }
+.agreement-text p + p { margin-top: 8px; }
+.agreement-intro { color: #fff; }
+.agreement-end { margin-top: 16px; color: var(--muted); font-style: italic; text-align: center; }
+.scroll-hint { display: flex; align-items: center; justify-content: center; gap: 6px; animation: pulse-text 1.6s ease-in-out infinite; }
+@keyframes pulse-text { 50% { opacity: 0.5; } }
+.agreement-sign { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; opacity: 0.45; transition: opacity 0.3s ease; }
+.agreement-sign.open { opacity: 1; }
+.signature { font-size: 18px; font-style: italic; letter-spacing: 0.02em; }
+@media (min-width: 640px) { .agreement-page .signup-head, .agreement-page .signup-step { max-width: 600px; } .agreement-text { max-height: 52vh; } }

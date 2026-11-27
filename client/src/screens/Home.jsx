@@ -54,7 +54,7 @@ export default function Home() {
   // Live: refresh when anything changes on this account, and celebrate an approval.
   useLive((e) => {
     loadMe();
-    const msg = { customer_approved: "You're approved! Your card is ready.", id_photos_requested: 'We need new ID photos from you.', limit_changed: 'Your spending limit was updated.' }[e.action];
+    const msg = { customer_approved: "You're verified! Sign the agreement to get your card.", id_photos_requested: 'We need new ID photos from you.', limit_changed: 'Your spending limit was updated.' }[e.action];
     if (msg) { setToast(msg); setTimeout(() => setToast(''), 3500); }
   });
 
@@ -86,6 +86,14 @@ export default function Home() {
           <ApplicationStatus me={me} />
         </div>
       ) : (
+      <>
+      {me && me.status === 'approved' && !me.hasCard && (
+        <Link to="/agreement" className="activate-banner">
+          <span className="status-icon"><Icon name="card" size={20} /></span>
+          <span><b>Your card is ready</b><small>Read and sign the agreement to get it</small></span>
+          <Icon name="chevron" size={18} />
+        </Link>
+      )}
       <div className="hero-scroll">
         {!me ? (
           <><Skeleton h={150} /><Skeleton h={150} /></>
@@ -108,6 +116,7 @@ export default function Home() {
           </>
         )}
       </div>
+      </>
       )}
 
       <form className="search" onSubmit={(e) => e.preventDefault()}>

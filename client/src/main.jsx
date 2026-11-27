@@ -9,6 +9,7 @@ import { TopNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
 import Signup from './screens/Signup.jsx';
 import VerifyPage from './screens/IdPhotos.jsx';
+import Agreement from './screens/Agreement.jsx';
 import { useEffect } from 'react';
 import { startLive, stopLive } from './live.js';
 import Home from './screens/Home.jsx';
@@ -47,6 +48,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/verify" element={<VerifyPage />} />
+        <Route path="/agreement" element={<Agreement />} />
         <Route path="/terminal" element={<Terminal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>

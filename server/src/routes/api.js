@@ -4,6 +4,8 @@ import { q, tx } from '../db.js';
 import { sign, requireUser } from '../auth.js';
 import { purchasingPower, payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
+import { newCardNumber } from '../lib/cards.js';
+import { AGREEMENT, HASH, VERSION } from '../lib/agreement.js';
 
 const r = Router();
 const wrap = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -46,6 +48,8 @@ r.get('/me', wrap(async (req, res) => {
   );
   const power = await purchasingPower({ query: q }, req.userId);
   const { rows: docs } = await q('SELECT DISTINCT kind FROM id_documents WHERE user_id=$1', [req.userId]);
+  const { rows: [card] } = await q('SELECT 1 FROM cards WHERE user_id=$1 LIMIT 1', [req.userId]);
+  const verified = u.status === 'approved' || u.status === 'frozen';
   const { rows: [due] } = await q(
     `SELECT COALESCE(SUM(i.amount_cents) FILTER (WHERE i.status='late' OR date_trunc('month', i.due_date) = date_trunc('month', CURRENT_DATE)),0)::int AS this_month,
             COUNT(*) FILTER (WHERE i.status='late')::int AS late
@@ -58,8 +62,10 @@ r.get('/me', wrap(async (req, res) => {
     phone: u.phone,
     email: u.email,
     status: u.status,
-    limit: u.credit_limit_cents,
-    power,
+    // Money figures only once the ID has been verified and the account approved.
+    limit: verified ? u.credit_limit_cents : null,
+    power: verified ? power : null,
+    hasCard: !!card,
     dueThisMonth: due.this_month,
     lateCount: due.late,
     employer: u.employer || u.employer_other,
@@ -90,9 +96,46 @@ r.get('/card', wrap(async (req, res) => {
   });
 }));
 
+// ---- Cardholder agreement: must be read and signed before the card is issued ----
+r.get('/agreement', wrap(async (req, res) => {
+  const { rows: [a] } = await q(
+    'SELECT version, accepted_at, signature FROM agreements WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [req.userId]
+  );
+  res.json({ ...AGREEMENT, sha256: HASH, accepted: a && a.version === VERSION ? a : null });
+}));
+
+const normName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+r.post('/agreement/accept', wrap(async (req, res) => {
+  const { version, sha256, signature, read } = req.body || {};
+  if (version !== VERSION || sha256 !== HASH) {
+    return res.status(409).json({ error: 'The agreement was updated. Please read the new version.' });
+  }
+  if (!read) return res.status(400).json({ error: 'Please read the whole agreement first' });
+  await tx(async (c) => {
+    const { rows: [u] } = await c.query('SELECT * FROM users WHERE id=$1 FOR UPDATE', [req.userId]);
+    if (u.status !== 'approved') throw Object.assign(new Error('Your ID must be verified before you can get a card'), { status: 403 });
+    if (normName(signature) !== normName(u.full_name)) {
+      throw Object.assign(new Error(`Type your full name exactly as: ${u.full_name}`), { status: 400 });
+    }
+    await c.query(
+      'INSERT INTO agreements (user_id, version, text_sha256, signature, ip, user_agent) VALUES ($1,$2,$3,$4,$5,$6)',
+      [u.id, VERSION, HASH, String(signature).trim().replace(/\s+/g, ' '), req.ip, String(req.headers['user-agent'] || '').slice(0, 300)]
+    );
+    const { rows: [card] } = await c.query('SELECT id FROM cards WHERE user_id=$1', [u.id]);
+    if (!card) {
+      const n = newCardNumber();
+      await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)', [u.id, n.number, n.expiry, n.cvv]);
+    }
+    await audit(c, `user:${u.id}`, 'agreement_accepted', { userId: u.id, version: VERSION });
+  });
+  res.json({ ok: true });
+}));
+
 r.post('/card/freeze', wrap(async (req, res) => {
   const freeze = !!req.body.frozen;
   const { rows: [c] } = await q('SELECT * FROM cards WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [req.userId]);
+  if (!c) return res.status(404).json({ error: 'No card yet' });
   if (!freeze && c.frozen_reason === 'late_payment') {
     return res.status(400).json({ error: 'Pay your overdue payment to unlock your card' });
   }

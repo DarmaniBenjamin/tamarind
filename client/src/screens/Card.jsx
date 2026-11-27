@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, Icon, Skeleton, Toast, TopBar, Wordmark } from '../ui.jsx';
+import { ActivateCard, LockedScreen, isVerified, useMe } from './Locked.jsx';
 
 const group = (n) => (n || '').replace(/(\d{4})(?=\d)/g, '$1 ');
 
 export default function Card() {
+  const me = useMe();
   const [card, setCard] = useState(null);
   const [reveal, setReveal] = useState(false);
   const [txns, setTxns] = useState(null);
@@ -31,6 +33,11 @@ export default function Card() {
 
   useLive(() => { load(); api('/transactions').then(setTxns).catch(() => {}); }); // live updates
 
+  // Not verified yet: no card, just the way to verify.
+  if (me && !isVerified(me)) {
+    return (<><div className="hero-bg" /><TopBar title="Card" /><LockedScreen me={me} what="your card" /></>);
+  }
+
   return (
     <>
       <div className="hero-bg" />
@@ -38,12 +45,7 @@ export default function Card() {
 
       <div className="split">
       {card === false ? (
-        <div className="pad">
-          <div className="tcard placeholder">
-            <div className="tcard-top"><Wordmark size={22} /></div>
-            <p>Your card appears here once your application is approved.</p>
-          </div>
-        </div>
+        <div className="pad"><ActivateCard /></div>
       ) : !card ? <div className="pad"><Skeleton h={200} /></div> : (
         <div className="pad">
           <div className={'tcard' + (frozen ? ' frozen' : '')}>

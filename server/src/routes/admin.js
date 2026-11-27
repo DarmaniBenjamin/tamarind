@@ -5,7 +5,6 @@ import { q, tx } from '../db.js';
 import { signAdmin, requireAdmin } from '../auth.js';
 import { payInstallment } from '../lib/loans.js';
 import { audit } from '../lib/ledger.js';
-import { newCardNumber } from '../lib/cards.js';
 import { filePath } from '../lib/documents.js';
 
 const r = Router();
@@ -139,6 +138,9 @@ r.get('/customers/:id', wrap(async (req, res) => {
             ROW_NUMBER() OVER (PARTITION BY kind ORDER BY id DESC) = 1 AS latest
        FROM id_documents WHERE user_id=$1 ORDER BY kind, id DESC`, [id]
   );
+  const { rows: agreements } = await q(
+    'SELECT version, text_sha256, signature, ip, accepted_at FROM agreements WHERE user_id=$1 ORDER BY id DESC', [id]
+  );
   const { rows: notes } = await q(
     `SELECT n.id, n.body, n.created_at, a.name AS author
        FROM customer_notes n LEFT JOIN admins a ON a.id=n.admin_id
@@ -150,6 +152,7 @@ r.get('/customers/:id', wrap(async (req, res) => {
     owed: inst.filter((i) => i.status !== 'paid').reduce((s, i) => s + i.amount_cents, 0),
     plans: plans.map((p) => ({ ...p, installments: inst.filter((i) => i.plan_id === p.id) })),
     documents,
+    agreements,
     notes,
   });
 }));
@@ -160,7 +163,7 @@ const toCents = (v) => {
   return cents;
 };
 
-// Approve: set a limit and issue a card if they don't have one yet.
+// Approve: verify the ID and set a limit. The customer then signs the agreement to get their card.
 r.post('/customers/:id/approve', wrap(async (req, res) => {
   const id = Number(req.params.id);
   const limit = toCents(req.body.limit);
@@ -174,12 +177,8 @@ r.post('/customers/:id/approve', wrap(async (req, res) => {
     if (!have.includes('id_front') || !have.includes('selfie')) {
       throw fail(400, 'This customer has not uploaded their ID photo and selfie yet');
     }
+    // The card itself is issued when the customer signs the cardholder agreement in the app.
     await c.query(`UPDATE users SET status='approved', credit_limit_cents=$2, id_review_note=NULL WHERE id=$1`, [id, limit]);
-    const { rows: [card] } = await c.query('SELECT id FROM cards WHERE user_id=$1', [id]);
-    if (!card) {
-      const n = newCardNumber();
-      await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)', [id, n.number, n.expiry, n.cvv]);
-    }
     await audit(c, actor(req), 'customer_approved', { userId: id, limitCents: limit });
   });
   res.json({ ok: true });

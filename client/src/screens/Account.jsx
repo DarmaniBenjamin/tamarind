@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useLive } from '../live.js';
 import { api, money, session } from '../api.js';
 import { Avatar, Icon, Skeleton, Toast, TopBar } from '../ui.jsx';
@@ -38,7 +38,14 @@ export default function Account() {
           </div>
         )}
 
-        {me && (
+        {me && me.limit === null && (
+          <Link to="/verify" className="list-card row verify-row">
+            <span className="row-icon"><Icon name="lock" /></span>
+            <div className="row-main"><b>Verify your ID</b><small>Unlocks your card, purchasing power and payments</small></div>
+            <Icon name="chevron" size={18} />
+          </Link>
+        )}
+        {me && me.limit !== null && (
           <div className="list-card">
             <div className="row"><div className="row-main"><b>Spending limit</b><small>Grows as you pay on time</small></div><b>{money(me.limit, { whole: true })}</b></div>
             <div className="row"><div className="row-main"><b>Available now</b><small>Limit minus what you owe</small></div><b>{money(me.power, { whole: true })}</b></div>

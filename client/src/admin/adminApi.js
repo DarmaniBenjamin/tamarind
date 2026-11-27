@@ -35,6 +35,10 @@ const ACTIONS = {
   note_added: 'Note added',
   card_frozen: 'Customer froze their card',
   card_unfrozen: 'Customer unfroze their card',
+  application_submitted: 'New application',
+  id_photo_uploaded: 'ID photo uploaded',
+  id_photos_requested: 'New ID photos requested',
+  agreement_accepted: 'Agreement signed, card issued',
 };
 export const actionLabel = (a) => ACTIONS[a] || a.replace(/_/g, ' ');
 

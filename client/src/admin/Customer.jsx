@@ -128,9 +128,15 @@ export default function Customer() {
             <div className="row"><div className="row-main"><b>Salary deduction</b><small>Payments taken from pay on payday</small></div>
               <span className={'chip ' + (c.salary_deduction ? 'chip-green' : 'chip-violet')}>{c.salary_deduction ? 'On' : 'Off'}</span></div>
             <div className="row"><div className="row-main"><b>Owes</b><small>All unpaid instalments</small></div><b>{money(c.owed)}</b></div>
-            <div className="row"><div className="row-main"><b>Card</b><small>{c.card ? `•••• ${c.card.last4}` : 'Issued when approved'}</small></div>
+            <div className="row"><div className="row-main"><b>Card</b><small>{c.card ? `•••• ${c.card.last4}` : c.status === 'approved' ? 'Issued when the customer signs the agreement' : 'Issued after approval and agreement'}</small></div>
               {c.card && <span className={'chip ' + (c.card.status === 'active' ? 'chip-green' : 'chip-red')}>{c.card.status}</span>}</div>
             <div className="row"><div className="row-main"><b>Joined</b><small>{shortDate(c.created_at)}</small></div></div>
+            <div className="row"><div className="row-main"><b>Cardholder agreement</b>
+              <small>{c.agreements.length
+                ? `Signed "${c.agreements[0].signature}" · ${dateTime(c.agreements[0].accepted_at)} · v${c.agreements[0].version}${c.agreements[0].ip && c.agreements[0].ip !== 'seed' ? ` · IP ${c.agreements[0].ip}` : ''}`
+                : 'Not signed yet'}</small></div>
+              <span className={'chip ' + (c.agreements.length ? 'chip-green' : 'chip-violet')}>{c.agreements.length ? 'Signed' : 'Pending'}</span>
+            </div>
           </div>
 
           {!closed && (
@@ -141,7 +147,7 @@ export default function Customer() {
                 run('limit', () => pending
                   ? adminApi(`/customers/${id}/approve`, { method: 'POST', body: { limit } })
                   : adminApi(`/customers/${id}`, { method: 'PATCH', body: { limit } }),
-                pending ? 'Approved and card issued' : 'Limit updated');
+                pending ? 'Approved. The customer can now sign for their card.' : 'Limit updated');
               }}>
                 <div className="phone-input">
                   <span>EC$</span>
