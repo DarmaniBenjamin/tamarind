@@ -34,6 +34,14 @@ Store terminal (fake card machine): http://localhost:5173/terminal
 3. The ledger records the customer debt and what Tamarind owes the store (the sale minus the fee minus the down payment). Admins record payouts to stores in **Stores**.
 4. Every hour, `markLate()` flags missed payments and freezes those cards, and payment reminders go out by text (9am-6pm). Paying unfreezes them.
 5. Customers on salary deduction: **Employers > employer** gives a deduction list (PDF or spreadsheet) for a pay date. When the employer pays, mark it received.
+   Employers with a login use the employer portal (`/employer`): they download the list, see each employee's signed consent and press **We've sent the money**. Staff confirm it under **Employers**.
+6. Every paid payment has a PDF receipt (customer app: Manage > plan, admin: customer page).
+
+## Logins
+
+- Admin (`/admin`): owners add staff in **Settings > Staff logins**, as Owner, Staff (no Settings or staff logins) or View only. `node src/admin-user.js` on the server always creates or rescues an owner login.
+- Store portal (`/store`) and employer portal (`/employer`): made in the admin portal on the store's or employer's page.
+- Demo logins: admin@tamarind.test / admin1234, store@tamarind.test / store1234, employer@tamarind.test / employer1234.
 
 The ledger and audit log can't be edited or deleted.
 

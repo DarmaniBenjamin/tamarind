@@ -578,3 +578,16 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .forgot-link { display: block; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .forgot-note { margin: 10px 0 0; max-width: 340px; font-size: 14px; line-height: 1.45; color: #dcd8ff; background: rgba(108, 92, 245, 0.14); padding: 10px 14px; border-radius: 12px; }
 .owed-row { margin-bottom: 12px; }
+
+/* Receipts (Manage) and salary deduction (Account) */
+.receipt-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: inherit; padding: 6px 8px; margin: -6px -8px; border-radius: 10px; cursor: pointer; font: inherit; }
+.receipt-btn svg { color: var(--muted); }
+.receipt-btn:hover, .receipt-btn:focus-visible { background: var(--surface-2); }
+.receipt-btn .spinner { width: 16px; height: 16px; }
+.sd-row .btn-pill { flex: none; }
+.sd-row.joined { border-bottom: 0; padding-bottom: 4px; }
+.sd-actions { gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.sd-actions small { flex: 1; min-width: 140px; }
+.sd-sheet { display: flex; flex-direction: column; gap: 14px; }
+.sd-terms { padding: 14px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.sd-terms p + p { margin-top: 8px; }

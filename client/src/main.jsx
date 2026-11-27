@@ -32,6 +32,7 @@ import Store from './admin/Store.jsx';
 import Employers from './admin/Employers.jsx';
 import Employer from './admin/Employer.jsx';
 import StorePortal, { StoreLogin } from './store/StorePortal.jsx';
+import EmployerPortal, { EmployerLogin } from './employer/EmployerPortal.jsx';
 
 function AppShell() {
   const location = useLocation();
@@ -64,6 +65,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Route path="/terminal" element={<Terminal />} />
         <Route path="/store/login" element={<StoreLogin />} />
         <Route path="/store" element={<StorePortal />} />
+        <Route path="/employer/login" element={<EmployerLogin />} />
+        <Route path="/employer" element={<EmployerPortal />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminShell />}>
           <Route index element={<Overview />} />

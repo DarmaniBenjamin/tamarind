@@ -6,16 +6,10 @@ import { Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { adminApi, dateTime } from './adminApi.js';
 import { useLive } from '../live.js';
 import { StoreForm } from './PartnerForm.jsx';
+import Logins from './Logins.jsx';
 
 const METHODS = [['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque'], ['cash', 'Cash']];
 const methodLabel = (m) => METHODS.find(([k]) => k === m)?.[1] || m;
-
-// Easy to read out or type: no 0/O or 1/l.
-const newPassword = () => {
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  return Array.from(bytes, (b) => chars[b % chars.length]).join('').replace(/(.{5})/, '$1-');
-};
 
 export default function Store() {
   const { id } = useParams();
@@ -27,10 +21,6 @@ export default function Store() {
   const [toast, setToast] = useState(location.state?.toast || '');
   const [editing, setEditing] = useState(false);
   const [formError, setFormError] = useState('');
-  const [addingLogin, setAddingLogin] = useState(false);
-  const [login, setLogin] = useState({ name: '', email: '', password: '' });
-  const [created, setCreated] = useState(null); // login details to pass to the store, shown once
-  const [resetting, setResetting] = useState(null);
   const [payout, setPayout] = useState({ amount: '', method: 'bank_transfer', reference: '' });
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -106,28 +96,9 @@ export default function Store() {
             {s.deletable && <button className="btn-pill ghost red-text" onClick={() => setConfirmDelete(true)}>Delete</button>}
           </div>
 
-          <h2 className="h2">Store logins</h2>
-          <p className="muted small logins-note">Staff log in at <a href={portal} target="_blank" rel="noreferrer">{portal.replace(/^https?:\/\//, '')}</a> to charge a customer's Tamarind card.</p>
-          <div className="list-card">
-            {s.logins.length === 0 && <p className="muted">No logins yet. Add one so the store can take payments.</p>}
-            {s.logins.map((l) => (
-              <div key={l.id} className={'row login-row' + (l.active ? '' : ' dim')}>
-                <span className="row-icon"><Icon name="account" /></span>
-                <div className="row-main"><b>{l.name}</b><small>{l.email} · {l.last_login_at ? `last in ${dateTime(l.last_login_at)}` : 'never logged in'}{l.active ? '' : ' · turned off'}</small></div>
-                <div className="agreement-actions">
-                  <button className="btn-pill small ghost" onClick={() => { setFormError(''); setResetting({ ...l, password: newPassword() }); }}>New password</button>
-                  <button className="btn-pill small ghost" disabled={busy === `l${l.id}`}
-                    onClick={() => run(`l${l.id}`, () => adminApi(`/stores/${id}/logins/${l.id}`, { method: 'PUT', body: { active: !l.active } }),
-                      l.active ? `${l.name} can no longer log in` : `${l.name} can log in again`)}>
-                    {busy === `l${l.id}` ? <Spinner /> : l.active ? 'Turn off' : 'Turn on'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <button className="btn-pill ghost add-line" onClick={() => { setFormError(''); setLogin({ name: '', email: '', password: newPassword() }); setAddingLogin(true); }}>
-            <Icon name="plus" size={16} /> Add login
-          </button>
+          <Logins logins={s.logins} basePath={`/stores/${id}`} portal={portal} who="store" title="Store logins"
+            note="Staff log in to charge a customer's Tamarind card at" empty="No logins yet. Add one so the store can take payments."
+            placeholder="e.g. Front till or the cashier's name" onChanged={load} onToast={setToast} />
         </section>
 
         <section>
@@ -154,7 +125,7 @@ export default function Store() {
                 <input className="input" value={payout.reference} maxLength={80} placeholder="e.g. transfer or cheque number"
                   onChange={(e) => setPayout({ ...payout, reference: e.target.value })} />
               </label>
-              {formError && !editing && !addingLogin && !resetting && <p className="error">{formError}</p>}
+              {formError && !editing && <p className="error">{formError}</p>}
               <div className="btn-line">
                 <button className="btn-pill" disabled={busy === 'payout' || !Number(payout.amount)}>{busy === 'payout' ? <Spinner /> : 'Record payout'}</button>
                 {s.owed_cents > 0 && <button type="button" className="btn-pill ghost" onClick={() => setPayout({ ...payout, amount: (s.owed_cents / 100).toFixed(2) })}>Pay all {money(s.owed_cents)}</button>}
@@ -190,66 +161,6 @@ export default function Store() {
         {editing && <StoreForm store={s} busy={busy === 'edit'} error={formError}
           onSave={(f) => run('edit', () => adminApi(`/stores/${id}`, { method: 'PUT', body: { ...f, active: s.active } }), 'Saved')
             .then((ok) => ok && setEditing(false))} />}
-      </Sheet>
-
-      <Sheet open={addingLogin} onClose={() => setAddingLogin(false)} title="Add a store login">
-        {addingLogin && (
-          <form className="partner-form" onSubmit={(e) => {
-            e.preventDefault();
-            run('login', () => adminApi(`/stores/${id}/logins`, { method: 'POST', body: login }))
-              .then((ok) => { if (ok) { setAddingLogin(false); setCreated({ ...login }); } });
-          }}>
-            <label className="field"><span className="field-label">Name</span>
-              <input className="input" autoFocus value={login.name} maxLength={80} onChange={(e) => setLogin({ ...login, name: e.target.value })} placeholder="e.g. Front till or the cashier's name" /></label>
-            <label className="field"><span className="field-label">Email (used to log in)</span>
-              <input className="input" type="email" value={login.email} maxLength={120} onChange={(e) => setLogin({ ...login, email: e.target.value })} /></label>
-            <label className="field"><span className="field-label">Password</span>
-              <span className="pw-line">
-                <input className="input mono" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} minLength={8} />
-                <button type="button" className="btn-pill small ghost" onClick={() => setLogin({ ...login, password: newPassword() })}>New</button>
-              </span>
-              <span className="field-hint">At least 8 characters. You'll see it once more after saving so you can pass it on.</span></label>
-            {formError && <p className="error">{formError}</p>}
-            <button className="btn-primary" disabled={busy === 'login' || login.name.trim().length < 2 || !login.email || login.password.length < 8}>
-              {busy === 'login' ? <Spinner /> : 'Add login'}</button>
-          </form>
-        )}
-      </Sheet>
-
-      <Sheet open={!!resetting} onClose={() => setResetting(null)} title={resetting ? `New password for ${resetting.name}` : ''}>
-        {resetting && (
-          <form className="partner-form" onSubmit={(e) => {
-            e.preventDefault();
-            const r = resetting;
-            run('reset', () => adminApi(`/stores/${id}/logins/${r.id}`, { method: 'PUT', body: { password: r.password } }))
-              .then((ok) => { if (ok) { setResetting(null); setCreated({ name: r.name, email: r.email, password: r.password }); } });
-          }}>
-            <label className="field"><span className="field-label">New password</span>
-              <span className="pw-line">
-                <input className="input mono" autoFocus value={resetting.password} onChange={(e) => setResetting({ ...resetting, password: e.target.value })} minLength={8} />
-                <button type="button" className="btn-pill small ghost" onClick={() => setResetting({ ...resetting, password: newPassword() })}>New</button>
-              </span></label>
-            {formError && <p className="error">{formError}</p>}
-            <button className="btn-primary" disabled={busy === 'reset' || resetting.password.length < 8}>{busy === 'reset' ? <Spinner /> : 'Set password'}</button>
-          </form>
-        )}
-      </Sheet>
-
-      <Sheet open={!!created} onClose={() => setCreated(null)} title="Give these to the store">
-        {created && (
-          <div className="partner-form">
-            <p className="muted">Pass these on to {created.name} in person or by phone. The password isn't shown again.</p>
-            <div className="list-card creds">
-              <div className="row"><div className="row-main"><small>Website</small><b>{portal.replace(/^https?:\/\//, '')}</b></div></div>
-              <div className="row"><div className="row-main"><small>Email</small><b>{created.email}</b></div></div>
-              <div className="row"><div className="row-main"><small>Password</small><b className="mono">{created.password}</b></div></div>
-            </div>
-            <button className="btn-primary" onClick={() => {
-              navigator.clipboard?.writeText(`Tamarind store login\nWebsite: ${portal}\nEmail: ${created.email}\nPassword: ${created.password}`).catch(() => {});
-              setToast('Copied');
-            }}>Copy login details</button>
-          </div>
-        )}
       </Sheet>
 
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Delete ${s.name}?`}>

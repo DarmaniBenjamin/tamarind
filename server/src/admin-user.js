@@ -62,10 +62,11 @@ async function main() {
   const hash = await bcrypt.hash(password, 12);
   await tx(async (c) => {
     if (existing) {
-      await c.query('UPDATE admins SET name=$2, password_hash=$3 WHERE id=$1', [existing.id, name, hash]);
+      // Run on the server, so it can always rescue an owner login: it's made an owner and turned on.
+      await c.query(`UPDATE admins SET name=$2, password_hash=$3, role='owner', active=true WHERE id=$1`, [existing.id, name, hash]);
       await audit(c, 'server', 'admin_password_changed', { adminId: existing.id, email });
     } else {
-      const { rows: [a] } = await c.query('INSERT INTO admins (email, name, password_hash) VALUES ($1,$2,$3) RETURNING id', [email, name, hash]);
+      const { rows: [a] } = await c.query(`INSERT INTO admins (email, name, password_hash, role) VALUES ($1,$2,$3,'owner') RETURNING id`, [email, name, hash]);
       await audit(c, 'server', 'admin_created', { adminId: a.id, email });
     }
   });
@@ -92,9 +93,9 @@ async function main() {
     }
   }
 
-  const { rows } = await pool.query('SELECT email, name FROM admins ORDER BY id');
+  const { rows } = await pool.query('SELECT email, name, role, active FROM admins ORDER BY id');
   console.log('\nAdmin logins now:');
-  for (const r of rows) console.log(`  ${r.email}  (${r.name})`);
+  for (const r of rows) console.log(`  ${r.email}  (${r.name}, ${r.role}${r.active ? '' : ', turned off'})`);
   console.log('');
 }
 

@@ -13,6 +13,7 @@ r.get('/', (req, res) => {
   } catch {
     return res.status(401).end();
   }
+  if (who.role && who.role !== 'admin') return res.status(401).end(); // store and employer logins don't get live updates
   res.set({
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',

@@ -66,7 +66,8 @@ export default function Employers() {
             <Link key={e.id} to={`/admin/employers/${e.id}`} className={'tr cols-employers' + (e.active ? '' : ' dim')} role="row">
               <span className="td-main">
                 <span className="row-icon"><Icon name="briefcase" size={20} /></span>
-                <span><b>{e.name}</b><small>Paid {cycleLabel(e.pay_cycle).toLowerCase()}{e.active ? '' : ' · turned off'}</small></span>
+                <span><b>{e.name}</b><small>Paid {cycleLabel(e.pay_cycle).toLowerCase()}{e.active ? '' : ' · turned off'}</small>
+                  {e.to_confirm > 0 && <span className="chip chip-violet chip-tight">Payment to check</span>}</span>
               </span>
               <span data-label="Customers">{e.customers || <span className="muted">—</span>}</span>
               <span data-label="Salary deduction">{e.deduction_customers || <span className="muted">—</span>}</span>

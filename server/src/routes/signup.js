@@ -144,6 +144,11 @@ r.post('/signup', wrap(async (req, res) => {
         b.dob, b.parish, b.idType, idNumber, income]
     );
     await recordSignature(c, { userId: u.id, kind: 'account', signature: b.terms.signature, req });
+    // The signed account terms include the salary deduction authority (section 4).
+    if (salaryDeduction) {
+      await c.query('UPDATE users SET salary_deduction_since=now(), salary_deduction_signature=$2, salary_deduction_ip=$3 WHERE id=$1',
+        [u.id, String(b.terms.signature).trim().replace(/\s+/g, ' '), req.ip]);
+    }
     await audit(c, `user:${u.id}`, 'terms_accepted', { userId: u.id, version: ACCOUNT_TERMS.version });
     await audit(c, `user:${u.id}`, 'application_submitted', { userId: u.id });
     return u;

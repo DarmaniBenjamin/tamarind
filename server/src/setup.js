@@ -18,7 +18,7 @@ const reset = process.argv.includes('--reset');
 const empty = process.argv.includes('--empty') || process.env.DEMO_MODE === 'false';
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS refunds, payment_reports, store_payouts, authorizations, store_logins, installments, plans, cards, customer_notes, id_documents, agreements, users,
+  await pool.query(`DROP TABLE IF EXISTS employer_remittances, employer_logins, refunds, payment_reports, store_payouts, authorizations, store_logins, installments, plans, cards, customer_notes, id_documents, agreements, users,
     merchants, employers, ledger_entries, audit_log, admins, settings CASCADE`);
   console.log('Dropped all tables');
 }
@@ -72,6 +72,9 @@ await tx(async (c) => {
   // A store login for the store portal (/store).
   await c.query(`INSERT INTO store_logins (merchant_id, name, email, password_hash) VALUES (1, 'Demo Cashier', 'store@tamarind.test', $1)`,
     [await bcrypt.hash('store1234', 10)]);
+  // An employer login for the employer portal (/employer).
+  await c.query(`INSERT INTO employer_logins (employer_id, name, email, password_hash) VALUES ($1, 'Demo Payroll', 'employer@tamarind.test', $2)`,
+    [emp.id, await bcrypt.hash('employer1234', 10)]);
 
   const hash = await bcrypt.hash('1234', 10);
   const { rows: [user] } = await c.query(
@@ -110,8 +113,8 @@ await tx(async (c) => {
 
   // A customer who missed a payment, so Collections has something in it.
   const { rows: [late] } = await c.query(
-    `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id, id_verified_at)
-     VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2,now()) RETURNING id`, [hash, emp.id]
+    `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id, salary_deduction, id_verified_at)
+     VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2,true,now()) RETURNING id`, [hash, emp.id]
   );
   await recordSignature(c, { userId: late.id, kind: 'account', signature: 'Shania Mitchell', req: SEED });
   await recordSignature(c, { userId: late.id, kind: 'card', signature: 'Shania Mitchell', req: SEED });
@@ -125,8 +128,12 @@ await tx(async (c) => {
   // The seeded customers were "approved before ID checks" and have no ID photos on file,
   // so, like real accounts in that position, they must upload their ID before using the card.
   await c.query('UPDATE users SET id_verified_at=NULL WHERE id = ANY($1)', [[user.id, late.id]]);
+  // Salary deduction was agreed in the (seeded) account terms.
+  await c.query(`UPDATE users SET salary_deduction_since=now(), salary_deduction_signature=full_name, salary_deduction_ip='seed'
+                  WHERE salary_deduction AND salary_deduction_since IS NULL`);
 });
 
 console.log('Seeded demo data. Log in with phone 4730000000 and passcode 1234');
 console.log('Store portal (/store): store@tamarind.test / store1234');
+console.log('Employer portal (/employer): employer@tamarind.test / employer1234');
 await pool.end();

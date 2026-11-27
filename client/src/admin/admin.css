@@ -298,3 +298,27 @@ textarea.input { height: auto; min-height: 84px; padding: 12px 14px; resize: ver
 .owe-alert svg { color: #ffd24d; }
 .owe-alert span { flex: 1; }
 .plan-block .row .btn-pill.ghost { margin-left: 4px; }
+
+/* Employer payments to check, staff logins, receipts */
+.chip-tight { display: inline-block; margin-top: 5px; }
+.inst-receipt { background: none; border: 0; padding: 4px; cursor: pointer; color: var(--green); border-radius: 8px; }
+.inst-receipt:hover { background: rgba(47, 212, 122, 0.12); }
+.remit-card { margin-bottom: 14px; padding: 16px; border-color: rgba(108, 92, 245, 0.45); }
+.remit-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.remit-head .row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.remit-head small { color: var(--muted); line-height: 1.4; }
+.remit-note { font-style: italic; }
+.role-pick { display: grid; gap: 8px; }
+.role-pick label { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; }
+.role-pick label.on { border-color: var(--violet); background: rgba(108, 92, 245, 0.12); }
+.role-pick input { margin-top: 3px; accent-color: var(--violet); }
+.role-pick span { display: flex; flex-direction: column; gap: 2px; }
+.role-pick small { color: var(--muted); line-height: 1.35; }
+.settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
+.owner-note { display: flex; gap: 8px; align-items: center; margin: -6px 0 16px; }
+.admin-role { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); color: var(--muted); white-space: nowrap; }
+.toggle-flat { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); }
+.my-password { display: flex; flex-direction: column; gap: 12px; padding: 18px; }
+@media (max-width: 560px) { .my-password .field-row { grid-template-columns: 1fr; } }
+.settings fieldset:disabled .setting-card { opacity: 0.7; }
+.settings fieldset:disabled .setting-row { cursor: default; }

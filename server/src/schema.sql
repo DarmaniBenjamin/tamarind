@@ -315,3 +315,65 @@ CREATE TABLE IF NOT EXISTS refunds (
 DROP TRIGGER IF EXISTS refunds_no_change ON refunds;
 CREATE TRIGGER refunds_no_change BEFORE UPDATE OR DELETE ON refunds
   FOR EACH ROW EXECUTE FUNCTION block_changes();
+
+-- Admin staff logins have a role. Logins made before roles existed are owners.
+--   owner:  everything, including Settings and adding or removing staff
+--   staff:  day-to-day work (applications, payments, stores, employers), but not Settings or staff
+--   viewer: can look at everything but change nothing
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'owner';
+ALTER TABLE admins DROP CONSTRAINT IF EXISTS admins_role_check;
+ALTER TABLE admins ADD CONSTRAINT admins_role_check CHECK (role IN ('owner','staff','viewer'));
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+-- Salary deduction authority: when and how the customer agreed (shown to their employer as proof).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS salary_deduction_since TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS salary_deduction_signature TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS salary_deduction_ip TEXT;
+-- Customers who chose it at sign-up before this existed: their signed account terms are the authority.
+UPDATE users u SET
+  salary_deduction_since = COALESCE((SELECT a.accepted_at FROM agreements a WHERE a.user_id=u.id AND a.kind='account' ORDER BY a.id LIMIT 1), u.created_at),
+  salary_deduction_signature = COALESCE((SELECT a.signature FROM agreements a WHERE a.user_id=u.id AND a.kind='account' ORDER BY a.id LIMIT 1), u.full_name),
+  salary_deduction_ip = (SELECT a.ip FROM agreements a WHERE a.user_id=u.id AND a.kind='account' ORDER BY a.id LIMIT 1)
+ WHERE u.salary_deduction AND u.salary_deduction_since IS NULL;
+
+-- How each payment was made (for receipts and the employer portal):
+-- salary_deduction, bank_transfer, in_person, cash, other or app.
+ALTER TABLE installments ADD COLUMN IF NOT EXISTS paid_via TEXT;
+UPDATE installments i SET paid_via = s.via
+  FROM (SELECT DISTINCT ON (ref_id) ref_id, regexp_replace(memo, '^.*[(:]([a-z_]+)\)$', '\1') AS via
+          FROM ledger_entries WHERE ref_type='installment' AND memo ~ '\(([a-z_0-9:]+)\)$' ORDER BY ref_id, id) s
+ WHERE s.ref_id=i.id AND i.status='paid' AND i.paid_via IS NULL;
+
+-- Employer portal (/employer): the employer's payroll staff see their employees on salary deduction,
+-- download each pay date's list, and tell Tamarind when they've sent the money.
+CREATE TABLE IF NOT EXISTS employer_logins (
+  id             SERIAL PRIMARY KEY,
+  employer_id    INTEGER NOT NULL REFERENCES employers(id),
+  name           TEXT NOT NULL,
+  email          TEXT NOT NULL UNIQUE,
+  password_hash  TEXT NOT NULL,
+  active         BOOLEAN NOT NULL DEFAULT true,
+  last_login_at  TIMESTAMPTZ,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- "We've sent the money": the employer lists the payments they deducted. Staff check the money
+-- arrived, then confirm it (those payments are marked paid) or say it wasn't found.
+CREATE TABLE IF NOT EXISTS employer_remittances (
+  id               SERIAL PRIMARY KEY,
+  employer_id      INTEGER NOT NULL REFERENCES employers(id),
+  login_id         INTEGER REFERENCES employer_logins(id),
+  pay_date         DATE NOT NULL,
+  installment_ids  INTEGER[] NOT NULL,
+  amount_cents     INTEGER NOT NULL CHECK (amount_cents > 0),
+  reference        TEXT,
+  note             TEXT,
+  status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','rejected')),
+  received_cents   INTEGER,
+  review_note      TEXT,
+  reviewed_by      INTEGER REFERENCES admins(id),
+  reviewed_at      TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_remittances_employer ON employer_remittances(employer_id, status);

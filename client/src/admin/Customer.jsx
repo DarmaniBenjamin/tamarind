@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
-import { adminApi, adminSession, dateTime, statusChip } from './adminApi.js';
+import { adminApi, adminDownload, adminSession, dateTime, statusChip } from './adminApi.js';
 import { useLive } from '../live.js';
 import { SignedDocView, downloadPdf } from '../screens/SignDoc.jsx';
 import { RefundForm } from './PartnerForm.jsx';
@@ -56,6 +56,8 @@ export default function Customer() {
   const nav = useNavigate();
   const [doc, setDoc] = useState(null); // signed agreement open in the viewer
   const [downloading, setDownloading] = useState(false);
+  const [sdOff, setSdOff] = useState(false); // turning salary deduction off
+  const [sdReason, setSdReason] = useState('');
 
   const load = () => adminApi(`/customers/${id}`).then((d) => {
     setC(d);
@@ -69,6 +71,11 @@ export default function Customer() {
   const downloadDoc = async (docId) => {
     setDownloading(docId);
     try { await downloadPdf(`/api/admin/agreements/${docId}/pdf`, adminSession.token); } catch (e) { flash(e.message); }
+    setDownloading(false);
+  };
+  const download = async (key, path) => {
+    setDownloading(key);
+    try { await adminDownload(path); } catch (e) { flash(e.message); }
     setDownloading(false);
   };
   const run = async (key, fn, done) => {
@@ -166,8 +173,16 @@ export default function Customer() {
           )}
           <div className="list-card">
             <div className="row"><div className="row-main"><b>Employer</b><small>{c.employer || 'Not linked'}{c.employer && !c.partner_employer ? ' · not a partner' : ''}</small></div></div>
-            <div className="row"><div className="row-main"><b>Salary deduction</b><small>Payments taken from pay on payday</small></div>
-              <span className={'chip ' + (c.salary_deduction ? 'chip-green' : 'chip-violet')}>{c.salary_deduction ? 'On' : 'Off'}</span></div>
+            <div className="row login-row"><div className="row-main"><b>Salary deduction</b>
+              <small>{c.salary_deduction ? `Payments taken from pay on payday · agreed ${shortDate(c.salary_deduction_since)}` : c.partner_employer ? 'Off. The customer can turn it on in the app.' : 'Only with a partner employer'}</small></div>
+              <span className={'chip ' + (c.salary_deduction ? 'chip-green' : 'chip-violet')}>{c.salary_deduction ? 'On' : 'Off'}</span>
+              {c.salary_deduction && (
+                <div className="agreement-actions">
+                  <button className="btn-pill small ghost" disabled={downloading === 'sd'} onClick={() => download('sd', `/customers/${id}/salary-deduction.pdf`)}>
+                    {downloading === 'sd' ? <Spinner /> : <><Icon name="download" size={15} /> Authority</>}</button>
+                  <button className="btn-pill small ghost" onClick={() => { setSdReason(''); setSdOff(true); }}>Turn off</button>
+                </div>
+              )}</div>
             <div className="row"><div className="row-main"><b>Owes</b><small>All unpaid instalments</small></div><b>{money(c.owed)}</b></div>
             <div className="row"><div className="row-main"><b>Card</b><small>{c.card ? `•••• ${c.card.last4}` : c.status === 'approved' ? 'Issued when the customer signs the agreement' : 'Issued after approval and agreement'}</small></div>
               {c.card && <span className={'chip ' + (c.card.status === 'active' ? 'chip-green' : 'chip-red')}>{c.card.status}</span>}</div>
@@ -364,7 +379,11 @@ export default function Customer() {
                     <b>{i.status === 'paid' && i.amount_cents === 0 ? 'Refunded' : money(i.amount_cents)}</b>
                     {i.status !== 'paid'
                       ? <button className="btn-pill small" onClick={() => setPaying({ ...i, merchant: p.merchant })}>Record</button>
-                      : <span className="inst-done"><Icon name="check" size={16} /></span>}
+                      : i.amount_cents > 0
+                        ? <button className="inst-done inst-receipt" title="Download receipt" aria-label="Download receipt" disabled={downloading === `r${i.id}`}
+                            onClick={() => download(`r${i.id}`, `/installments/${i.id}/receipt.pdf`)}>
+                            {downloading === `r${i.id}` ? <Spinner /> : <Icon name="receipt" size={17} />}</button>
+                        : <span className="inst-done"><Icon name="check" size={16} /></span>}
                   </div>
                 ))}
               </div>
@@ -471,6 +490,20 @@ export default function Customer() {
             }}>{busy === 'reset' ? <Spinner /> : 'Reset passcode'}</button>
           </div>
         ))}
+      </Sheet>
+      <Sheet open={sdOff} onClose={() => setSdOff(false)} title="Turn off salary deduction?">
+        {sdOff && (
+          <form className="partner-form" onSubmit={(e) => {
+            e.preventDefault();
+            run('sdoff', () => adminApi(`/customers/${id}/salary-deduction/off`, { method: 'POST', body: { reason: sdReason } }), 'Salary deduction turned off')
+              .then(() => setSdOff(false));
+          }}>
+            <p className="muted">Their payments come off the employer's deduction list. Collect them another way. Only the customer can turn it back on, in the app.</p>
+            <label className="field"><span className="field-label">Why</span>
+              <input className="input" autoFocus value={sdReason} maxLength={200} onChange={(e) => setSdReason(e.target.value)} placeholder="e.g. Left this job" /></label>
+            <button className="btn-primary" disabled={busy === 'sdoff' || sdReason.trim().length < 3}>{busy === 'sdoff' ? <Spinner /> : 'Turn off'}</button>
+          </form>
+        )}
       </Sheet>
       <Toast msg={toast} />
     </>

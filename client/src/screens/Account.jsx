@@ -5,6 +5,7 @@ import { api, money, session, useDemo } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Toast, TopBar } from '../ui.jsx';
 import { SignedDocView, downloadPdf } from './SignDoc.jsx';
 import { PasscodeForm } from './Passcode.jsx';
+import SalaryDeduction from './SalaryDeduction.jsx';
 
 export default function Account() {
   const nav = useNavigate();
@@ -72,10 +73,8 @@ export default function Account() {
             <div className="row"><div className="row-main"><b>Spending limit</b><small>Grows as you pay on time</small></div><b>{money(me.limit, { whole: true })}</b></div>
             <div className="row"><div className="row-main"><b>Available now</b><small>Limit minus what you owe</small></div><b>{money(me.power, { whole: true })}</b></div>
             <div className="row"><div className="row-main"><b>Employer</b><small>{me.employer || 'Not linked'}</small></div></div>
-            <div className="row">
-              <div className="row-main"><b>Salary deduction</b><small>Payments come out of your pay on payday</small></div>
-              <span className={'chip ' + (me.salaryDeduction ? 'chip-green' : 'chip-violet')}>{me.salaryDeduction ? 'On' : 'Off'}</span>
-            </div>
+            <SalaryDeduction me={me} onChanged={() => api('/me').then(setMe).catch(() => {})}
+              onToast={(m) => { setToast(m); setTimeout(() => setToast(''), 3000); }} />
           </div>
         )}
 

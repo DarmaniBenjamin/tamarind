@@ -124,7 +124,10 @@ export async function payInstallment(client, { installmentId, userId, source = '
   if (!inst || (userId && inst.user_id !== userId)) throw Object.assign(new Error('Payment not found'), { status: 404 });
   if (inst.status === 'paid') throw Object.assign(new Error('Already paid'), { status: 400 });
 
-  await client.query(`UPDATE installments SET status='paid', paid_at=now() WHERE id=$1`, [inst.id]);
+  // source is 'app', 'salary_deduction' or '<actor>:<method>', e.g. 'admin:2:bank_transfer'.
+  const via = String(source).split(':').pop();
+  await client.query(`UPDATE installments SET status='paid', paid_at=now(), paid_via=$2 WHERE id=$1`,
+    [inst.id, ['salary_deduction', 'bank_transfer', 'in_person', 'cash', 'other'].includes(via) ? via : 'app']);
   // A customer's "I've paid" for this payment is settled too, however the payment was recorded.
   await client.query(
     `UPDATE payment_reports SET status='confirmed', reviewed_at=now() WHERE installment_id=$1 AND status='pending'`, [inst.id]

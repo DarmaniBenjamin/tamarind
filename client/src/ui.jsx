@@ -27,6 +27,8 @@ const P = {
   plus: 'M12 5v14M5 12h14',
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
   wallet: 'M4 7h15a1 1 0 0 1 1 1v11H4zM4 7l12-3v3M16 13h.01',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-6 9a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.2a6 6 0 0 1 3 5.8',
 };
 
 export function Icon({ name, size = 22, stroke = 1.8, ...rest }) {

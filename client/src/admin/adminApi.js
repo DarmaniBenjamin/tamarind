@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react';
+
 // Admin login is kept separate from the customer login (different token, different storage key).
+let meAsk = null; // the logged-in staff member, asked once per login
 export const adminSession = {
   get token() { return localStorage.getItem('tm_admin_token'); },
-  set token(v) { v ? localStorage.setItem('tm_admin_token', v) : localStorage.removeItem('tm_admin_token'); },
+  set token(v) { meAsk = null; v ? localStorage.setItem('tm_admin_token', v) : localStorage.removeItem('tm_admin_token'); },
 };
 
 export async function adminApi(path, { method = 'GET', body } = {}) {
@@ -18,9 +21,24 @@ export async function adminApi(path, { method = 'GET', body } = {}) {
     adminSession.token = null;
     window.location.href = '/admin/login';
   }
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status });
   return data;
 }
+
+// { id, name, email, role } of whoever is logged in.
+export const getAdminMe = () => (meAsk ||= adminApi('/me').catch((e) => { meAsk = null; throw e; }));
+export function useAdminMe() {
+  const [me, setMe] = useState(null);
+  useEffect(() => { if (adminSession.token) getAdminMe().then(setMe).catch(() => {}); }, []);
+  return me;
+}
+
+export const ROLES = [
+  ['owner', 'Owner', 'Everything, including Settings and staff logins'],
+  ['staff', 'Staff', 'Day-to-day work: applications, payments, stores and employers'],
+  ['viewer', 'View only', 'Can look at everything but change nothing'],
+];
+export const roleLabel = (r) => ROLES.find(([k]) => k === r)?.[1] || r;
 
 // Readable text for the activity feed.
 const ACTIONS = {
@@ -74,6 +92,20 @@ const ACTIONS = {
   passcode_changed: 'Customer changed passcode',
   purchase_refunded: 'Purchase refunded',
   customer_paid_back: 'Customer paid back',
+  admin_role_changed: 'Staff role changed',
+  admin_turned_on: 'Staff login turned on',
+  admin_turned_off: 'Staff login turned off',
+  admin_password_set: 'Staff password reset',
+  employer_login_added: 'Employer login added',
+  employer_login_password_set: 'Employer login password changed',
+  employer_login_turned_on: 'Employer login turned on',
+  employer_login_turned_off: 'Employer login turned off',
+  remittance_sent: 'Employer says they sent payments',
+  remittance_confirmed: 'Employer payments received',
+  remittance_rejected: 'Employer payments not found',
+  employee_left_reported: 'Employer says customer left the job',
+  salary_deduction_on: 'Salary deduction turned on',
+  salary_deduction_off: 'Salary deduction turned off',
 };
 // Download a file (PDF, CSV) that needs the admin login.
 export async function adminDownload(path) {

@@ -51,6 +51,14 @@ export default function Overview() {
                 <Icon name="chevron" size={18} />
               </Link>
             )}
+            {(d.employerPaymentsToCheck || []).map((e) => (
+              <Link key={e.id} to={`/admin/employers/${e.id}`} className="row">
+                <span className="row-icon"><Icon name="briefcase" /></span>
+                <div className="row-main"><b>{e.name} sent {money(e.amount_cents)}</b><small>Salary deductions. Check the money arrived</small></div>
+                <b className="violet">{e.n}</b>
+                <Icon name="chevron" size={18} />
+              </Link>
+            ))}
             <Link to="/admin/customers?status=pending" className="row">
               <span className="row-icon"><Icon name="clock" /></span>
               <div className="row-main"><b>Waiting for approval</b><small>New applications to review</small></div>

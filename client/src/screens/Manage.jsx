@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLive } from '../live.js';
-import { api, money, shortDate } from '../api.js';
-import { Avatar, Icon, Sheet, Skeleton, Toast } from '../ui.jsx';
+import { api, money, session, shortDate } from '../api.js';
+import { downloadPdf } from './SignDoc.jsx';
+import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { LockedScreen, VerifyBanner, isVerified, useMe } from './Locked.jsx';
 import ExtendPlan from './ExtendPlan.jsx';
 import PaySheet from './PaySheet.jsx';
@@ -24,6 +25,12 @@ export default function Manage() {
   const [toast, setToast] = useState('');
   const [extending, setExtending] = useState(false); // switching the open plan to monthly payments
   const [paying, setPaying] = useState(null); // the payment being paid (opens the pay sheet)
+  const [receipting, setReceipting] = useState(null); // receipt being downloaded
+  const receipt = async (id) => {
+    setReceipting(id);
+    try { await downloadPdf(`/api/installments/${id}/receipt.pdf`, session.token); } catch (e) { setToast(e.message); setTimeout(() => setToast(''), 2500); }
+    setReceipting(null);
+  };
 
   const load = () => api('/plans').then((list) => { setPlans(list); return list; }).catch(() => setPlans([]));
 
@@ -159,12 +166,15 @@ export default function Manage() {
                     <small>{i.status === 'paid' && i.amount === 0 ? 'Cancelled by a refund' : i.status === 'paid' ? `Paid ${shortDate(i.paidAt)}` : i.status === 'late' ? `Overdue · was due ${shortDate(i.dueDate)}` : `Due ${shortDate(i.dueDate)}`}</small>
                   </div>
                   {i.status === 'paid'
-                    ? <em>{i.amount === 0 ? '—' : money(i.amount)}</em>
+                    ? i.amount === 0 ? <em>—</em> : (
+                      <button className="receipt-btn" aria-label={`Receipt for ${money(i.amount)}`} onClick={() => receipt(i.id)}>
+                        <em>{money(i.amount)}</em>{receipting === i.id ? <Spinner /> : <Icon name="receipt" size={16} />}
+                      </button>)
                     : <button className={'btn-pill small' + (i.report?.status === 'pending' ? ' ghost' : '')} onClick={() => pay({ ...i, plan: open })}>{payLabel(i)}</button>}
                 </li>
               ))}
             </ul>
-            <p className="muted small">Pay before each due date, or early anytime. If you chose salary deduction, payments come out of your pay.</p>
+            <p className="muted small">Pay before each due date, or early anytime. If you chose salary deduction, payments come out of your pay. Tap a paid amount for its receipt.</p>
           </div>
         )}
       </Sheet>

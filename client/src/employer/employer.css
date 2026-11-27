@@ -1,0 +1,8 @@
+/* Employer portal. Built on the admin portal's layout (admin.css) and the store portal's header (store.css). */
+.employer-badge { background: rgba(246, 168, 91, 0.18); color: #f6a85b; }
+.employer-portal .store-name .small-icon { width: 28px; height: 28px; border-radius: 9px; }
+.employer-portal .admin-title { margin-bottom: 14px; }
+.pay-to { margin-top: 14px; }
+.pre { white-space: pre-wrap; font-weight: 500 !important; line-height: 1.45; }
+.employer-help { margin-top: 16px; }
+@media (min-width: 901px) { .employer-portal .first-desktop { margin-top: 50px; } }

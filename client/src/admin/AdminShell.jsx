@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Icon, Wordmark } from '../ui.jsx';
-import { adminApi, adminSession } from './adminApi.js';
+import { adminSession, getAdminMe, roleLabel } from './adminApi.js';
 import { startLive, stopLive } from '../live.js';
 
 const LINKS = [
@@ -20,7 +20,7 @@ export default function AdminShell() {
 
   useEffect(() => {
     if (!adminSession.token) return undefined;
-    adminApi('/me').then(setMe).catch(() => {});
+    getAdminMe().then(setMe).catch(() => {});
     startLive(adminSession.token); // live updates while the portal is open
     return stopLive;
   }, []);
@@ -43,6 +43,7 @@ export default function AdminShell() {
         </nav>
         <div className="admin-user">
           <span className="muted small admin-name" title={me?.name}>{me?.name?.split(' ')[0]}</span>
+          {me && me.role !== 'owner' && <span className="admin-role">{roleLabel(me.role)}</span>}
           <button className="admin-logout" onClick={logout}>Log out</button>
         </div>
       </header>

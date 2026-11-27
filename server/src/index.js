@@ -10,6 +10,7 @@ import signup from './routes/signup.js';
 import events from './routes/events.js';
 import documents from './routes/documents.js';
 import store from './routes/store.js';
+import employer from './routes/employer.js';
 import { tx } from './db.js';
 import { markLate } from './lib/loans.js';
 import { sendReminders } from './lib/reminders.js';
@@ -26,6 +27,7 @@ app.use('/api/auth', signup);
 app.use('/api/events', events);
 app.use('/api/me/documents', documents);
 app.use('/api/store', store); // store portal
+app.use('/api/employer', employer); // employer portal
 app.use('/api', api);
 
 // Serve the built React app (client/dist) in production.
