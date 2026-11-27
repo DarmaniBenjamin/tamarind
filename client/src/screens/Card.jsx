@@ -32,6 +32,7 @@ export default function Card() {
       <div className="hero-bg" />
       <TopBar title="Card" />
 
+      <div className="split">
       {!card ? <div className="pad"><Skeleton h={200} /></div> : (
         <div className="pad">
           <div className={'tcard' + (frozen ? ' frozen' : '')}>
@@ -40,12 +41,15 @@ export default function Card() {
               {frozen && <span className="chip chip-red"><Icon name="lock" size={13} /> Frozen</span>}
             </div>
             <div className="tcard-chip" />
-            <div className="tcard-number">{reveal && card.number ? group(card.number) : `•••• •••• •••• ${card.last4}`}</div>
-            <div className="tcard-bottom">
+            <div className="tcard-number reveal" key={'n' + (reveal && !!card.number)}>
+              {reveal && card.number ? group(card.number) : `•••• •••• •••• ${card.last4}`}
+            </div>
+            <div className="tcard-bottom reveal" key={'b' + (reveal && !!card.number)}>
               <div><small>Expires</small><b>{reveal ? card.expiry : '••/••'}</b></div>
               <div><small>CVV</small><b>{reveal ? card.cvv : '•••'}</b></div>
               <span className="tcard-net">DEMO</span>
             </div>
+            <div className="tcard-frost" aria-hidden="true"><Icon name="lock" size={30} stroke={2} /></div>
           </div>
 
           {card.frozenReason === 'late_payment' && (
@@ -71,7 +75,7 @@ export default function Card() {
 
       <section className="panel">
         <div className="section-head"><h3>Recent transactions</h3></div>
-        <div className="list-card">
+        <div className="list-card stagger">
           {txns === null && <Skeleton h={160} />}
           {txns?.length === 0 && <p className="muted center pad">No purchases yet.</p>}
           {txns?.map((t) => (
@@ -90,6 +94,7 @@ export default function Card() {
           ))}
         </div>
       </section>
+      </div>
       <Toast msg={toast} />
     </>
   );

@@ -1,10 +1,10 @@
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { initials } from './api.js';
+import { initials, money } from './api.js';
 
 // ---------- Icons (simple line icons, 24x24) ----------
 const P = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
-  shop: 'M6 8h12l-1 12H7L6 8zm3 0V6a3 3 0 0 1 6 0v2',
   card: 'M3 6h18v12H3zM3 10h18M7 15h4',
   manage: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v10m3-8.5c-.6-.9-1.7-1.5-3-1.5-1.7 0-3 1-3 2.3s1.2 2 3 2.4 3 1.1 3 2.4-1.3 2.4-3 2.4c-1.4 0-2.6-.6-3.2-1.6',
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0',
@@ -18,13 +18,6 @@ const P = {
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-13v5l3 2',
   tag: 'M3 12V4h8l10 10-8 8zm5-4h.01',
-  phone: 'M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm3 17h2',
-  shirt: 'm8 3-5 3 2 4 2-1v12h10V9l2 1 2-4-5-3a3 3 0 0 1-8 0z',
-  cart: 'M3 4h2l2.5 11h11L21 7H7m3 13h.01M18 20h.01',
-  sofa: 'M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3M3 11h18v6H3zm2 6v2m14-2v2',
-  heart: 'M12 20s-8-4.7-8-10.2A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.8C20 15.3 12 20 12 20z',
-  dumbbell: 'M3 10v4m3-6v8m0-4h12m0-4v8m3-6v4',
-  tv: 'M3 6h18v11H3zm6 15h6',
   x: 'M6 6l12 12M18 6 6 18',
   check: 'm5 12 5 5 9-10',
   store: 'M4 9 5.5 4h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6',
@@ -56,11 +49,39 @@ export function Avatar({ name, color, size = 38 }) {
   );
 }
 
+// Money that counts up to its value (skipped when the user prefers less motion).
+export function CountUp({ cents, whole = false }) {
+  const [value, setValue] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const start = performance.now();
+    const a = from.current;
+    const b = cents || 0;
+    const duration = reduce ? 0 : 700;
+    let raf;
+    const tick = (now) => {
+      const p = duration ? Math.min(1, (now - start) / duration) : 1;
+      const eased = 1 - Math.pow(1 - p, 3);
+      let v = a + (b - a) * eased;
+      v = whole ? Math.round(v / 100) * 100 : Math.round(v);
+      setValue(p === 1 ? b : v);
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else from.current = b;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [cents, whole]);
+  return <>{money(value, { whole })}</>;
+}
+
+export const Spinner = () => <span className="spinner" aria-hidden="true" />;
+
 // ---------- Layout ----------
-export function TopBar({ title, children, back }) {
+export function TopBar({ title, children, back, className = '' }) {
   const nav = useNavigate();
   return (
-    <header className="topbar">
+    <header className={'topbar ' + className}>
       <div className="topbar-left">
         {back && (
           <button className="icon-btn" onClick={() => nav(-1)} aria-label="Back"><Icon name="back" /></button>
@@ -72,16 +93,18 @@ export function TopBar({ title, children, back }) {
   );
 }
 
+const TABS = [
+  ['/', 'home', 'Home'],
+  ['/card', 'card', 'Card'],
+  ['/manage', 'manage', 'Manage'],
+  ['/account', 'account', 'Account'],
+];
+
+// Bottom tab bar: phones and tablets.
 export function TabBar() {
-  const tabs = [
-    ['/', 'home', 'Home'],
-    ['/card', 'card', 'Card'],
-    ['/manage', 'manage', 'Manage'],
-    ['/account', 'account', 'Account'],
-  ];
   return (
-    <nav className="tabbar">
-      {tabs.map(([to, icon, label]) => (
+    <nav className="tabbar" aria-label="Main">
+      {TABS.map(([to, icon, label]) => (
         <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'tab' + (isActive ? ' active' : '')}>
           <span className="tab-icon"><Icon name={icon} size={22} /></span>
           <span>{label}</span>
@@ -91,17 +114,93 @@ export function TabBar() {
   );
 }
 
-export function Sheet({ open, onClose, title, children }) {
-  if (!open) return null;
+// Left sidebar: desktop.
+export function SideNav() {
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
-        <div className="sheet-handle" />
-        <div className="sheet-head">
-          <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+    <aside className="sidenav" aria-label="Main">
+      <div className="sidenav-brand"><Wordmark size={28} /></div>
+      <nav>
+        {TABS.map(([to, icon, label]) => (
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'side-link' + (isActive ? ' active' : '')}>
+            <Icon name={icon} size={20} />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <a className="side-link side-demo" href="/terminal" target="_blank" rel="noreferrer">
+        <Icon name="store" size={20} />
+        <span>Store terminal</span>
+      </a>
+    </aside>
+  );
+}
+
+// Bottom sheet on phones (drag down to close), centred dialog on bigger screens.
+// Keeps its content on screen while the close animation plays.
+export function Sheet({ open, onClose, title, children }) {
+  const [render, setRender] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const [drag, setDrag] = useState(0);
+  const startY = useRef(null);
+  const last = useRef({ title, children });
+  if (open) last.current = { title, children };
+
+  useEffect(() => {
+    if (open) {
+      setRender(true);
+      setClosing(false);
+      setDrag(0);
+      return undefined;
+    }
+    if (!render) return undefined;
+    setClosing(true);
+    const t = setTimeout(() => { setRender(false); setClosing(false); setDrag(0); }, 220);
+    return () => clearTimeout(t);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!render) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [render]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!render) return null;
+
+  const isPhone = () => window.matchMedia('(max-width: 639px)').matches;
+  const down = (e) => {
+    if (!isPhone() || e.target.closest('button')) return;
+    startY.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e) => { if (startY.current !== null) setDrag(Math.max(0, e.clientY - startY.current)); };
+  const up = () => {
+    if (startY.current === null) return;
+    startY.current = null;
+    if (drag > 90) onClose(); else setDrag(0);
+  };
+
+  const { title: t, children: c } = last.current;
+  return (
+    <div className={'sheet-backdrop' + (closing ? ' closing' : '')} onClick={onClose}>
+      <div
+        className={'sheet' + (closing ? ' closing' : '') + (startY.current !== null ? ' dragging' : '')}
+        style={drag ? { transform: `translateY(${drag}px)` } : undefined}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t}
+      >
+        <div className="sheet-grab" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="sheet-handle" />
+          <div className="sheet-head">
+            <h2>{t}</h2>
+            <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+          </div>
         </div>
-        {children}
+        {c}
       </div>
     </div>
   );
@@ -112,5 +211,5 @@ export function Skeleton({ h = 80 }) {
 }
 
 export function Toast({ msg }) {
-  return msg ? <div className="toast">{msg}</div> : null;
+  return msg ? <div className="toast" role="status">{msg}</div> : null;
 }

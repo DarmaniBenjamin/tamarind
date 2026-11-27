@@ -1,9 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import './styles.css';
+import './responsive.css';
+import './motion.css';
 import { session } from './api.js';
-import { TabBar } from './ui.jsx';
+import { SideNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Card from './screens/Card.jsx';
@@ -12,10 +14,15 @@ import Account from './screens/Account.jsx';
 import Terminal from './screens/Terminal.jsx';
 
 function AppShell() {
+  const location = useLocation();
   if (!session.token) return <Navigate to="/login" replace />;
   return (
     <div className="app">
-      <main className="screen"><Outlet /></main>
+      <SideNav />
+      <main className="screen">
+        {/* key makes each screen play its entrance animation */}
+        <div className="page" key={location.pathname}><Outlet /></div>
+      </main>
       <TabBar />
     </div>
   );

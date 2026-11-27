@@ -22,7 +22,8 @@ export default function Account() {
     <>
       <div className="hero-bg short" />
       <TopBar title="Account" />
-      <div className="pad">
+      <div className="pad split">
+        <section>
         {!me ? <Skeleton h={120} /> : (
           <div className="profile">
             <Avatar name={me.name} color="var(--violet)" size={64} />
@@ -45,8 +46,10 @@ export default function Account() {
             </div>
           </div>
         )}
+        </section>
 
-        <h2 className="h2">Demo tools</h2>
+        <section>
+        <h2 className="h2 first-desktop">Demo tools</h2>
         <div className="list-card">
           <a className="row" href="/terminal" target="_blank" rel="noreferrer">
             <span className="row-icon"><Icon name="store" /></span>
@@ -61,6 +64,7 @@ export default function Account() {
         </div>
 
         <button className="btn-ghost" onClick={logout}>Log out</button>
+        </section>
       </div>
       <Toast msg={toast} />
     </>

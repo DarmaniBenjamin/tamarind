@@ -1,0 +1,102 @@
+/* Responsive layout.
+   Phone (under 640px) is the base design in styles.css.
+   Tablet: 640px and up. Desktop: 1024px and up (sidebar instead of tab bar). */
+
+.sidenav { display: none; }
+.only-desktop { display: none !important; }
+.spacer.only-pointer { visibility: hidden; font-size: 13px; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) {
+  .spacer.only-pointer { visibility: visible; }
+}
+
+/* ---------------- Tablet ---------------- */
+@media (min-width: 640px) {
+  /* The purple glow moves to the page background so it spans the full width. */
+  .app {
+    max-width: none;
+    background:
+      radial-gradient(70% 420px at 80% 0%, rgba(108, 92, 245, 0.45), transparent 70%),
+      radial-gradient(50% 380px at 10% 0%, rgba(41, 74, 160, 0.35), transparent 70%),
+      var(--bg);
+  }
+  .hero-bg { display: none; }
+
+  .screen { position: relative; max-width: 760px; margin: 0 auto; padding: 0 12px 128px; }
+  .topbar { padding-top: calc(env(safe-area-inset-top) + 26px); }
+
+  /* Hero cards sit side by side instead of scrolling. */
+  .hero-scroll { grid-auto-flow: row; grid-template-columns: 1fr 1fr; overflow: visible; }
+  .hero-card { min-height: 160px; }
+  .panel { background: transparent; min-height: 0; }
+  .store-grid { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tcard, .action-row { max-width: 440px; margin-left: auto; margin-right: auto; }
+
+  /* Floating tab bar. */
+  .tabbar {
+    bottom: calc(env(safe-area-inset-bottom) + 16px); width: calc(100% - 32px); max-width: 420px;
+    border-radius: 22px; border: 1px solid rgba(255, 255, 255, 0.1); padding: 8px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Sheets become centred dialogs. */
+  .sheet-backdrop { align-items: center; padding: 24px; }
+  .sheet { max-width: 460px; border-radius: 24px; padding-bottom: 22px; }
+  .sheet-handle { display: none; }
+  .sheet-grab { padding-top: 10px; }
+
+  .toast { bottom: 112px; }
+
+  .tabs-head { background: transparent; padding-left: 28px; }
+
+  /* Login: centred column. */
+  .login { max-width: none; align-items: center; justify-content: center; padding: 48px 24px; }
+  .login-brand { margin-top: 0; }
+  .login-phone { margin-top: 48px; width: 100%; max-width: 380px; }
+  .passcode-top { flex: none; padding-top: 0; width: 100%; max-width: 380px; margin-bottom: 20px; }
+  .keypad { margin: 0; width: 100%; max-width: 380px; border-radius: 24px; }
+
+  /* Store terminal: card in the middle of the screen. */
+  .terminal { margin: 48px auto; min-height: 0; border-radius: 28px; border: 1px solid var(--line); padding: 28px; }
+}
+
+/* ---------------- Desktop ---------------- */
+@media (min-width: 1024px) {
+  .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+  .only-desktop { display: block !important; }
+  .only-mobile { display: none !important; }
+  .tabbar { display: none; }
+
+  .sidenav {
+    display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100dvh;
+    padding: 28px 16px; border-right: 1px solid var(--line); background: rgba(13, 12, 29, 0.6);
+    backdrop-filter: blur(12px);
+  }
+  .sidenav-brand { padding: 4px 12px 28px; }
+  .sidenav nav { display: flex; flex-direction: column; gap: 4px; }
+  .side-link {
+    display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px;
+    color: var(--muted); font-weight: 500;
+  }
+  .side-link.active { background: rgba(108, 92, 245, 0.18); color: #fff; }
+  .side-link.active svg { color: var(--violet-2); }
+  .side-demo { margin-top: auto; border: 1px dashed var(--line); }
+
+  .screen { max-width: 1120px; width: 100%; padding: 8px 40px 56px; }
+  .topbar { padding: 32px 16px 18px; }
+  .topbar h1 { font-size: 28px; }
+  .page-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; padding: 32px 16px 18px; }
+  .tabs-head { padding: 0 16px; margin: 0 16px; }
+
+  .hero-amount { font-size: 44px; }
+  .store-grid { grid-template-columns: repeat(3, 1fr); }
+
+  /* Two columns: left is the main item, right is the list. */
+  .split { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 32px; align-items: start; }
+  .pad.split { padding: 0 16px; }
+  .split > .pad { padding: 0; margin-left: 16px; position: sticky; top: 24px; }
+  .split > .panel { padding: 0 16px 0 0; margin: 0; }
+  .split .h2:first-child, .split .first-desktop { margin-top: 0; }
+  .split > section > .h2:first-child { margin-top: 0; }
+
+  .toast { bottom: 32px; left: calc(50% + 124px); }
+}

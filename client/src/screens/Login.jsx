@@ -29,7 +29,23 @@ export default function Login() {
       });
   }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const press = (k) => { setError(''); setCode((c) => (c.length < 4 ? c + k : c)); };
+  const press = (k) => {
+    setError('');
+    if (navigator.vibrate) navigator.vibrate(8); // light tap feel on Android
+    setCode((c) => (c.length < 4 ? c + k : c));
+  };
+  const del = () => setCode((c) => c.slice(0, -1));
+
+  // On a computer, the number keys and Backspace work too.
+  useEffect(() => {
+    if (step !== 'passcode') return undefined;
+    const onKey = (e) => {
+      if (/^[0-9]$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') del();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (step === 'phone') {
     return (
@@ -57,7 +73,7 @@ export default function Login() {
         <div className={'dots' + (shake ? ' shake' : '')}>
           {[0, 1, 2, 3].map((i) => <span key={i} className={i < code.length ? 'on' : ''} />)}
         </div>
-        {error ? <p className="error">{error}</p> : <p className="spacer" />}
+        {error ? <p className="error">{error}</p> : <p className="spacer only-pointer">You can also type it on your keyboard.</p>}
         <button className="link" onClick={() => { session.phone = null; setPhone(''); setCode(''); setStep('phone'); }}>
           Not you? Use another number
         </button>
@@ -68,7 +84,7 @@ export default function Login() {
         ))}
         <span />
         <button onClick={() => press('0')}><b>0</b></button>
-        <button className="key-del" onClick={() => setCode((c) => c.slice(0, -1))} aria-label="Delete">
+        <button className="key-del" onClick={del} aria-label="Delete">
           <Icon name="back" size={26} />
         </button>
       </div>

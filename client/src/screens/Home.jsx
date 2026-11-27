@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, money } from '../api.js';
-import { Avatar, Icon, Sheet, Skeleton, TopBar, Wordmark } from '../ui.jsx';
+import { Avatar, CountUp, Icon, Sheet, Skeleton, TopBar, Wordmark } from '../ui.jsx';
 
 export default function Home() {
   const nav = useNavigate();
@@ -17,6 +17,8 @@ export default function Home() {
   }, []);
 
   const month = new Date().toLocaleDateString('en-US', { month: 'long' });
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const late = me?.lateCount > 0;
 
   // Search filters the partner stores right here on Home.
@@ -29,7 +31,10 @@ export default function Home() {
   return (
     <>
       <div className="hero-bg" />
-      <TopBar title={<Wordmark />}>
+      <TopBar title={<>
+        <span className="only-mobile"><Wordmark /></span>
+        <h1 className="only-desktop">{greeting}{me ? `, ${me.firstName}` : ''}</h1>
+      </>}>
         <button className="icon-btn" aria-label="Notifications"><Icon name="bell" /></button>
         <button className="icon-btn" aria-label="Settings" onClick={() => nav('/account')}><Icon name="gear" /></button>
       </TopBar>
@@ -41,14 +46,14 @@ export default function Home() {
           <>
             <Link to="/card" className="hero-card">
               <div className="hero-label"><Icon name="bolt" size={16} /> Your purchasing power</div>
-              <div className="hero-amount">{money(me.power, { whole: true })}</div>
+              <div className="hero-amount"><CountUp cents={me.power} whole /></div>
               <span className={'chip ' + (late ? 'chip-red' : 'chip-violet')}>
                 {late ? 'Paused' : `of ${money(me.limit, { whole: true })} limit`}
               </span>
             </Link>
             <Link to="/manage" className="hero-card">
               <div className="hero-label">{late ? 'Overdue' : `Due in ${month}`}</div>
-              <div className="hero-amount">{money(me.dueThisMonth, { whole: true })} <Icon name="chevron" size={20} /></div>
+              <div className="hero-amount"><CountUp cents={me.dueThisMonth} whole /> <Icon name="chevron" size={20} /></div>
               <span className={'chip ' + (late ? 'chip-red' : 'chip-green')}>
                 {late ? 'Pay now to unlock card' : <><Icon name="check" size={13} stroke={2.5} /> On track</>}
               </span>
@@ -69,7 +74,7 @@ export default function Home() {
             <button className="see-all" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Show less' : 'See all'}</button>
           )}
         </div>
-        <div className="store-grid">
+        <div className="store-grid stagger">
           {shown.map((s) => (
             <button key={s.id} className="store-tile" onClick={() => setOpen(s)}>
               <div className="store-tile-top"><Avatar name={s.name} color={s.color} size={34} /><b>{s.name}</b></div>

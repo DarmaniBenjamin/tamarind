@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, money, shortDate } from '../api.js';
-import { Avatar, Icon, Sheet, Skeleton, Toast } from '../ui.jsx';
+import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const monthKey = (offset) => { const d = new Date(); d.setMonth(d.getMonth() + offset, 1); return d.toISOString().slice(0, 7); };
@@ -52,6 +52,7 @@ export default function Manage() {
 
   return (
     <>
+      <h1 className="page-title only-desktop">Manage</h1>
       <div className="tabs-head">
         {['active', 'completed'].map((t) => (
           <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
@@ -60,9 +61,9 @@ export default function Manage() {
         ))}
       </div>
 
-      <div className="pad">
+      <div className={'pad' + (tab === 'active' ? ' split' : '')}>
         {tab === 'active' && (
-          <>
+          <section>
             <h2 className="h2">Upcoming payments</h2>
             <div className="pill-row">
               {Object.entries(RANGES).map(([k, r]) => (
@@ -70,7 +71,7 @@ export default function Manage() {
               ))}
             </div>
             <p className="total">Total: <b>{money(total)}</b></p>
-            <div className="list-card">
+            <div className="list-card stagger" key={range}>
               {plans === null && <Skeleton h={70} />}
               {plans && !upcoming.length && <p className="muted center pad">Nothing due in this period.</p>}
               {upcoming.map((i) => (
@@ -83,16 +84,17 @@ export default function Manage() {
                     </small>
                   </div>
                   <button className="btn-pill" disabled={busy === i.id} onClick={() => pay(i)}>
-                    {busy === i.id ? 'Paying…' : `Pay ${money(i.amount)}`}
+                    {busy === i.id ? <><Spinner /> Paying</> : `Pay ${money(i.amount)}`}
                   </button>
                 </div>
               ))}
             </div>
-          </>
+          </section>
         )}
 
+        <section>
         <h2 className="h2">{tab === 'active' ? 'Current plans' : 'Paid off'}</h2>
-        <div className="list-card">
+        <div className="list-card stagger" key={tab}>
           {plans && !list.length && <p className="muted center pad">{tab === 'active' ? 'No active plans.' : 'No completed plans yet.'}</p>}
           {list.map((p) => (
             <button key={p.id} className="row plan-row" onClick={() => setOpen(p)}>
@@ -112,6 +114,7 @@ export default function Manage() {
             </button>
           ))}
         </div>
+        </section>
       </div>
 
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.merchant}>
@@ -133,7 +136,7 @@ export default function Manage() {
                   </div>
                   {i.status === 'paid'
                     ? <em>{money(i.amount)}</em>
-                    : <button className="btn-pill small" disabled={busy === i.id} onClick={() => pay({ ...i, plan: open })}>Pay {money(i.amount)}</button>}
+                    : <button className="btn-pill small" disabled={busy === i.id} onClick={() => pay({ ...i, plan: open })}>{busy === i.id ? <Spinner /> : `Pay ${money(i.amount)}`}</button>}
                 </li>
               ))}
             </ul>
