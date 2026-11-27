@@ -13,6 +13,9 @@ import { tx } from './db.js';
 import { markLate } from './lib/loans.js';
 
 const app = express();
+// Behind nginx: take the customer's real IP from X-Forwarded-For, but only when the request comes
+// from the same machine (nginx). Signed agreements record this IP.
+app.set('trust proxy', 'loopback');
 app.use(express.json({ limit: '100kb' }));
 
 app.use('/api/sim', sim);
