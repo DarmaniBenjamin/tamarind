@@ -4,18 +4,28 @@
 import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
 import { pool, tx } from './db.js';
-import { authorize, payInstallment } from './lib/loans.js';
+import { authorize, payInstallment, markLate } from './lib/loans.js';
 import { newCardNumber } from './lib/cards.js';
 
 const reset = process.argv.includes('--reset');
 
 if (reset) {
-  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, users,
-    merchants, employers, ledger_entries, audit_log CASCADE`);
+  await pool.query(`DROP TABLE IF EXISTS authorizations, installments, plans, cards, customer_notes, users,
+    merchants, employers, ledger_entries, audit_log, admins CASCADE`);
   console.log('Dropped all tables');
 }
 await pool.query(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
 console.log('Schema ready');
+
+// First admin account. Set ADMIN_EMAIL and ADMIN_PASSWORD in .env to choose your own.
+const { rows: [{ admins }] } = await pool.query('SELECT COUNT(*)::int AS admins FROM admins');
+if (admins === 0) {
+  const email = (process.env.ADMIN_EMAIL || 'admin@tamarind.test').toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || 'admin1234';
+  await pool.query('INSERT INTO admins (email, name, password_hash) VALUES ($1,$2,$3)',
+    [email, 'Admin', await bcrypt.hash(password, 10)]);
+  console.log(`Created admin login: ${email} / ${process.env.ADMIN_PASSWORD ? '(your ADMIN_PASSWORD)' : password}`);
+}
 
 const { rows: [{ n }] } = await pool.query('SELECT COUNT(*)::int AS n FROM users');
 if (n > 0) {
@@ -60,6 +70,26 @@ await tx(async (c) => {
   const { rows: [first] } = await c.query(
     'SELECT id FROM installments WHERE plan_id=$1 AND seq=1', [a.planId]);
   await payInstallment(c, { installmentId: first.id, userId: user.id, source: 'salary_deduction' });
+
+  // Two applications waiting for approval.
+  for (const [name, phone] of [['Kezia Charles', '4734445555'], ['Marlon Joseph', '4736667777']]) {
+    await c.query(
+      `INSERT INTO users (full_name, phone, passcode_hash, status, employer_id) VALUES ($1,$2,$3,'pending',$4)`,
+      [name, phone, hash, emp.id]
+    );
+  }
+
+  // A customer who missed a payment, so Collections has something in it.
+  const { rows: [late] } = await c.query(
+    `INSERT INTO users (full_name, phone, passcode_hash, status, credit_limit_cents, employer_id)
+     VALUES ('Shania Mitchell','4738889999',$1,'approved',100000,$2) RETURNING id`, [hash, emp.id]
+  );
+  const lateCard = newCardNumber();
+  await c.query('INSERT INTO cards (user_id, number, expiry, cvv) VALUES ($1,$2,$3,$4)',
+    [late.id, lateCard.number, lateCard.expiry, lateCard.cvv]);
+  const b = await authorize(c, { cardNumber: lateCard.number, merchantId: 4, amountCents: 40000 });
+  await c.query(`UPDATE installments SET due_date = CURRENT_DATE - 6 WHERE plan_id=$1 AND seq=1`, [b.planId]);
+  await markLate(c);
 });
 
 console.log('Seeded demo data. Log in with phone 4730000000 and passcode 1234');

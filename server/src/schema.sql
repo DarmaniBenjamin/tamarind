@@ -89,6 +89,24 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Staff who use the admin portal.
+CREATE TABLE IF NOT EXISTS admins (
+  id            SERIAL PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,
+  name          TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Staff notes on a customer (calls made, promises to pay, etc.).
+CREATE TABLE IF NOT EXISTS customer_notes (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  admin_id    INTEGER REFERENCES admins(id),
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id          BIGSERIAL PRIMARY KEY,
   actor       TEXT NOT NULL,

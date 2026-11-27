@@ -1,0 +1,43 @@
+// Admin login is kept separate from the customer login (different token, different storage key).
+export const adminSession = {
+  get token() { return localStorage.getItem('tm_admin_token'); },
+  set token(v) { v ? localStorage.setItem('tm_admin_token', v) : localStorage.removeItem('tm_admin_token'); },
+};
+
+export async function adminApi(path, { method = 'GET', body } = {}) {
+  const res = await fetch(`/api/admin${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(adminSession.token ? { Authorization: `Bearer ${adminSession.token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/login') {
+    adminSession.token = null;
+    window.location.href = '/admin/login';
+  }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+// Readable text for the activity feed.
+const ACTIONS = {
+  purchase_approved: 'Purchase approved',
+  installment_paid: 'Payment received',
+  payment_late_card_frozen: 'Payment missed, card frozen',
+  customer_approved: 'Customer approved',
+  customer_declined: 'Application declined',
+  limit_changed: 'Limit changed',
+  account_frozen: 'Account frozen',
+  account_unfrozen: 'Account unfrozen',
+  note_added: 'Note added',
+  card_frozen: 'Customer froze their card',
+  card_unfrozen: 'Customer unfroze their card',
+};
+export const actionLabel = (a) => ACTIONS[a] || a.replace(/_/g, ' ');
+
+export const dateTime = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+export const statusChip = (s) => ({ pending: 'chip-violet', approved: 'chip-green', frozen: 'chip-red', closed: 'chip-red' }[s] || 'chip-violet');

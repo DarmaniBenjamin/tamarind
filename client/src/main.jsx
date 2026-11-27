@@ -12,6 +12,13 @@ import Card from './screens/Card.jsx';
 import Manage from './screens/Manage.jsx';
 import Account from './screens/Account.jsx';
 import Terminal from './screens/Terminal.jsx';
+import './admin/admin.css';
+import AdminLogin from './admin/AdminLogin.jsx';
+import AdminShell from './admin/AdminShell.jsx';
+import Overview from './admin/Overview.jsx';
+import Customers from './admin/Customers.jsx';
+import Customer from './admin/Customer.jsx';
+import Collections from './admin/Collections.jsx';
 
 function AppShell() {
   const location = useLocation();
@@ -34,6 +41,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/terminal" element={<Terminal />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin" element={<AdminShell />}>
+          <Route index element={<Overview />} />
+          <Route path="customers" element={<Customers />} />
+          <Route path="customers/:id" element={<Customer />} />
+          <Route path="collections" element={<Collections />} />
+        </Route>
         <Route element={<AppShell />}>
           <Route path="/" element={<Home />} />
           <Route path="/card" element={<Card />} />

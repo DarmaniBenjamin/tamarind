@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import api from './routes/api.js';
 import sim from './routes/sim.js';
+import admin from './routes/admin.js';
 import { tx } from './db.js';
 import { markLate } from './lib/loans.js';
 
@@ -12,6 +13,7 @@ const app = express();
 app.use(express.json({ limit: '100kb' }));
 
 app.use('/api/sim', sim);
+app.use('/api/admin', admin); // must come before /api, which requires a customer login
 app.use('/api', api);
 
 // Serve the built React app (client/dist) in production.
