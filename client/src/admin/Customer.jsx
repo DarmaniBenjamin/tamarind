@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
 import { adminApi, adminSession, dateTime, statusChip } from './adminApi.js';
@@ -43,6 +43,10 @@ export default function Customer() {
   const [paying, setPaying] = useState(null); // installment being recorded
   const [viewing, setViewing] = useState(null); // ID photo open full size
   const [reason, setReason] = useState('');
+  const [blockReason, setBlockReason] = useState('');
+  const [confirmName, setConfirmName] = useState('');
+  const [danger, setDanger] = useState(''); // '', 'block' or 'delete': which confirm form is open
+  const nav = useNavigate();
 
   const load = () => adminApi(`/customers/${id}`).then((d) => {
     setC(d);
@@ -63,6 +67,10 @@ export default function Customer() {
 
   const pending = c.status === 'pending';
   const closed = c.status === 'closed';
+  // Approved before ID checks existed: card and purchasing power stay locked until staff verify the ID.
+  const blocked = c.status === 'blocked';
+  const needsId = !pending && !closed && !blocked && !c.id_verified_at;
+  const reviewing = pending || needsId;
   const latest = c.documents.filter((d) => d.latest);
   const olderCount = c.documents.length - latest.length;
   const hasId = latest.some((d) => d.kind === 'id_front') && latest.some((d) => d.kind === 'selfie');
@@ -79,8 +87,13 @@ export default function Customer() {
               <h2>{c.full_name}</h2>
               <p className="muted"><a href={`tel:+1${c.phone}`}>+1 {c.phone.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3')}</a>{c.email ? ` · ${c.email}` : ''}</p>
               <span className={'chip ' + statusChip(c.status)}>{closed ? 'declined' : c.status}</span>
+              {needsId && <span className="chip chip-violet chip-gap">ID not verified</span>}
             </div>
           </div>
+
+          {blocked && (
+            <div className="alert"><Icon name="lock" size={18} /><span><b>Blocked {dateTime(c.blocked_at)}:</b> {c.blocked_reason}. They can't log in or use their card. Records are kept and payments can still be recorded.</span></div>
+          )}
 
           <h2 className="h2 app-head">Proof of ID</h2>
           {latest.length ? (
@@ -92,15 +105,28 @@ export default function Customer() {
                 </button>
               ))}
             </div>
+          ) : !reviewing ? (
+            <p className="muted small">No ID photos on file.</p>
           ) : (
-            <div className="alert"><Icon name="clock" size={18} /><span>No ID photos yet. You can't approve until the customer uploads their ID front and a selfie.</span></div>
+            <div className="alert"><Icon name="clock" size={18} /><span>{needsId
+              ? 'No ID photos yet. This customer was approved before ID checks, so their card and purchasing power are locked until they upload their ID and you verify it.'
+              : "No ID photos yet. You can't approve until the customer uploads their ID front and a selfie."}</span></div>
           )}
-          {latest.length > 0 && !hasId && pending && (
+          {latest.length > 0 && !hasId && reviewing && (
             <p className="muted small">Still missing: {['id_front', 'selfie'].filter((k) => !latest.some((d) => d.kind === k)).map((k) => PHOTO_LABELS[k]).join(' and ')}.</p>
           )}
           {olderCount > 0 && <p className="muted small">{olderCount} older photo{olderCount === 1 ? '' : 's'} kept on file.</p>}
           {c.id_review_note && <div className="alert"><Icon name="clock" size={18} /><span><b>Waiting for new photos:</b> {c.id_review_note}</span></div>}
-          {pending && latest.length > 0 && !c.id_review_note && (
+          {needsId && hasId && !c.id_review_note && (
+            <div className="admin-actions verify-actions">
+              <button className="btn-pill" disabled={busy === 'verify'}
+                onClick={() => run('verify', () => adminApi(`/customers/${id}/approve`, { method: 'POST', body: {} }), 'ID verified. Their card is unlocked.')}>
+                {busy === 'verify' ? <Spinner /> : 'Verify ID'}
+              </button>
+              <span className="muted small">Check the photos match the customer, then verify to unlock their card.</span>
+            </div>
+          )}
+          {reviewing && latest.length > 0 && !c.id_review_note && (
             <form className="admin-form" onSubmit={(e) => {
               e.preventDefault();
               run('request', () => adminApi(`/customers/${id}/request-photos`, { method: 'POST', body: { reason } }).then(() => setReason('')), 'Customer asked for new photos');
@@ -139,7 +165,7 @@ export default function Customer() {
             </div>
           </div>
 
-          {!closed && (
+          {!closed && !blocked && (
             <>
               <h2 className="h2">{pending ? 'Review application' : 'Spending limit'}</h2>
               <form className="admin-form" onSubmit={(e) => {
@@ -179,6 +205,65 @@ export default function Customer() {
               </div>
             </>
           )}
+
+          <h2 className="h2">Revoke access</h2>
+          <div className="danger-zone">
+            {blocked ? (
+              <div className="danger-row">
+                <div><b>Unblock account</b><small>Restores their login and status from before the block. The card comes back unless a payment is overdue.</small></div>
+                <button className="btn-pill" disabled={busy === 'unblock'}
+                  onClick={() => run('unblock', () => adminApi(`/customers/${id}/unblock`, { method: 'POST' }), 'Account unblocked')}>
+                  {busy === 'unblock' ? <Spinner /> : 'Unblock'}
+                </button>
+              </div>
+            ) : (
+              <div className="danger-row">
+                <div><b>Block account</b><small>They can't log in or use their card. What they owe, their ID and agreement stay on file.</small></div>
+                {danger !== 'block' && <button className="btn-danger" onClick={() => setDanger('block')}>Block</button>}
+              </div>
+            )}
+            {!blocked && danger === 'block' && (
+              <form className="danger-form" onSubmit={(e) => {
+                e.preventDefault();
+                run('block', () => adminApi(`/customers/${id}/block`, { method: 'POST', body: { reason: blockReason } })
+                  .then(() => { setBlockReason(''); setDanger(''); }), 'Account blocked');
+              }}>
+                <div className="phone-input"><input autoFocus value={blockReason} onChange={(e) => setBlockReason(e.target.value)}
+                  placeholder="Reason, e.g. fake ID, fraud, refused to pay" aria-label="Reason for blocking" /></div>
+                <div className="danger-buttons">
+                  <button type="button" className="btn-pill ghost" onClick={() => setDanger('')}>Cancel</button>
+                  <button className="btn-danger" disabled={busy === 'block' || !blockReason.trim()}>{busy === 'block' ? <Spinner /> : 'Block account'}</button>
+                </div>
+              </form>
+            )}
+
+            <div className="danger-row">
+              <div><b>Delete customer</b><small>{c.canDelete
+                ? 'Removes this customer and their ID photos from the database for good. This cannot be undone.'
+                : 'Not available: they have purchases or a signed agreement, which must be kept as evidence. Block the account instead.'}</small></div>
+              {c.canDelete && danger !== 'delete' && <button className="btn-danger" onClick={() => setDanger('delete')}>Delete</button>}
+            </div>
+            {c.canDelete && danger === 'delete' && (
+              <form className="danger-form" onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy('delete');
+                try {
+                  await adminApi(`/customers/${id}`, { method: 'DELETE', body: { confirm: confirmName } });
+                  nav('/admin/customers', { replace: true, state: { toast: `${c.full_name} was deleted` } });
+                } catch (err) { flash(err.message); setBusy(''); }
+              }}>
+                <label className="muted small" htmlFor="confirm-name">Type <b>{c.full_name}</b> to confirm</label>
+                <div className="phone-input"><input id="confirm-name" autoFocus value={confirmName} onChange={(e) => setConfirmName(e.target.value)}
+                  placeholder={c.full_name} autoComplete="off" /></div>
+                <div className="danger-buttons">
+                  <button type="button" className="btn-pill ghost" onClick={() => { setDanger(''); setConfirmName(''); }}>Cancel</button>
+                  <button className="btn-danger" disabled={busy === 'delete' || confirmName.trim().toLowerCase() !== c.full_name.toLowerCase()}>
+                    {busy === 'delete' ? <Spinner /> : 'Delete for good'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </section>
 
         <section>

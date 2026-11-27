@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLive } from '../live.js';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, Icon, Sheet, Skeleton, Spinner, Toast } from '../ui.jsx';
-import { LockedScreen, isVerified, useMe } from './Locked.jsx';
+import { LockedScreen, VerifyBanner, isVerified, useMe } from './Locked.jsx';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const monthKey = (offset) => { const d = new Date(); d.setMonth(d.getMonth() + offset, 1); return d.toISOString().slice(0, 7); };
@@ -55,7 +55,7 @@ export default function Manage() {
 
   useLive(() => { load(); }); // live updates
 
-  if (me && !isVerified(me)) {
+  if (me && (me.status === 'pending' || me.status === 'closed')) {
     return (<><h1 className="page-title only-desktop">Manage</h1><div className="locked-top" /><LockedScreen me={me} what="payments" /></>);
   }
 
@@ -69,6 +69,7 @@ export default function Manage() {
           </button>
         ))}
       </div>
+      {me && !isVerified(me) && <div className="manage-verify"><VerifyBanner me={me} /></div>}
 
       <div className={'pad' + (tab === 'active' ? ' split' : '')}>
         {tab === 'active' && (

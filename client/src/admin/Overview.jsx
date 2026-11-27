@@ -49,6 +49,14 @@ export default function Overview() {
               <b className={d.customers.pending ? 'violet' : ''}>{d.customers.pending}</b>
               <Icon name="chevron" size={18} />
             </Link>
+            {d.customers.id_needed > 0 && (
+              <Link to="/admin/customers?status=id_needed" className="row">
+                <span className="row-icon"><Icon name="eye" /></span>
+                <div className="row-main"><b>ID not verified</b><small>Approved before ID checks. Card locked until verified</small></div>
+                <b className="violet">{d.customers.id_needed}</b>
+                <Icon name="chevron" size={18} />
+              </Link>
+            )}
             <Link to="/admin/customers?status=approved" className="row">
               <span className="row-icon"><Icon name="check" /></span>
               <div className="row-main"><b>Approved</b><small>Can use their card</small></div>
@@ -57,10 +65,18 @@ export default function Overview() {
             </Link>
             <Link to="/admin/customers?status=frozen" className="row">
               <span className="row-icon"><Icon name="lock" /></span>
-              <div className="row-main"><b>Frozen</b><small>Blocked by staff</small></div>
+              <div className="row-main"><b>Frozen</b><small>Paused by staff</small></div>
               <b>{d.customers.frozen}</b>
               <Icon name="chevron" size={18} />
             </Link>
+            {d.customers.blocked > 0 && (
+              <Link to="/admin/customers?status=blocked" className="row">
+                <span className="row-icon"><Icon name="x" /></span>
+                <div className="row-main"><b>Blocked</b><small>Access revoked. Records kept</small></div>
+                <b>{d.customers.blocked}</b>
+                <Icon name="chevron" size={18} />
+              </Link>
+            )}
           </div>
         </section>
 

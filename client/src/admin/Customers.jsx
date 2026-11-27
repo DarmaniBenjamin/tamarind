@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { money } from '../api.js';
-import { Avatar, Icon, Skeleton } from '../ui.jsx';
+import { Avatar, Icon, Skeleton, Toast } from '../ui.jsx';
 import { adminApi, statusChip } from './adminApi.js';
 import { useLive } from '../live.js';
 
-const FILTERS = [['', 'All'], ['pending', 'Pending'], ['approved', 'Approved'], ['frozen', 'Frozen'], ['closed', 'Declined']];
+const FILTERS = [['', 'All'], ['pending', 'Pending'], ['approved', 'Approved'], ['frozen', 'Frozen'], ['id_needed', 'ID needed'], ['closed', 'Declined'], ['blocked', 'Blocked']];
 
 export default function Customers() {
   const [params, setParams] = useSearchParams();
@@ -13,6 +13,14 @@ export default function Customers() {
   const [search, setSearch] = useState('');
   const [list, setList] = useState(null);
   const [tick, setTick] = useState(0);
+  const location = useLocation();
+  const [toast, setToast] = useState(location.state?.toast || ''); // e.g. "X was deleted"
+  useEffect(() => {
+    if (!toast) return undefined;
+    window.history.replaceState({}, ''); // don't show it again on refresh
+    const t = setTimeout(() => setToast(''), 3000);
+    return () => clearTimeout(t);
+  }, [toast]);
   useLive(() => setTick((t) => t + 1)); // live updates: refetch with the current filter
 
   useEffect(() => {
@@ -52,7 +60,9 @@ export default function Customers() {
                 <Avatar name={c.full_name} size={34} />
                 <span><b>{c.full_name}</b><small>+1 {c.phone}{c.employer ? ` · ${c.employer}` : ''}</small></span>
               </span>
-              <span data-label="Status"><span className={'chip ' + statusChip(c.status)}>{c.status === 'closed' ? 'declined' : c.status}</span></span>
+              <span data-label="Status">{c.id_needed
+                ? <span className="chip chip-violet">ID needed</span>
+                : <span className={'chip ' + statusChip(c.status)}>{c.status === 'closed' ? 'declined' : c.status}</span>}</span>
               <span data-label="Limit">{c.status === 'pending' ? '—' : money(c.credit_limit_cents, { whole: true })}</span>
               <span data-label="Owes">{money(c.owed)}</span>
               <span data-label="Overdue" className={c.overdue ? 'red' : 'muted'}>{c.overdue ? money(c.overdue) : '—'}</span>
@@ -61,6 +71,7 @@ export default function Customers() {
           ))}
         </div>
       </div>
+      <Toast msg={toast} />
     </>
   );
 }

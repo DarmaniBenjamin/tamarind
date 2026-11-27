@@ -7,6 +7,7 @@ import './motion.css';
 import { session } from './api.js';
 import { TopNav, TabBar } from './ui.jsx';
 import Login from './screens/Login.jsx';
+import Landing from './screens/Landing.jsx';
 import Signup from './screens/Signup.jsx';
 import VerifyPage from './screens/IdPhotos.jsx';
 import Agreement from './screens/Agreement.jsx';
@@ -28,7 +29,7 @@ import Collections from './admin/Collections.jsx';
 function AppShell() {
   const location = useLocation();
   useEffect(() => { startLive(session.token); return stopLive; }, []); // live updates while the app is open
-  if (!session.token) return <Navigate to="/login" replace />;
+  if (!session.token) return <Navigate to="/welcome" replace />;
   return (
     <div className="app">
       <TopNav />
@@ -45,6 +46,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <Routes>
+        <Route path="/welcome" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/verify" element={<VerifyPage />} />

@@ -41,7 +41,7 @@ export default function Account() {
         {me && me.limit === null && (
           <Link to="/verify" className="list-card row verify-row">
             <span className="row-icon"><Icon name="lock" /></span>
-            <div className="row-main"><b>Verify your ID</b><small>Unlocks your card, purchasing power and payments</small></div>
+            <div className="row-main"><b>Verify your ID</b><small>Unlocks your card and purchasing power</small></div>
             <Icon name="chevron" size={18} />
           </Link>
         )}

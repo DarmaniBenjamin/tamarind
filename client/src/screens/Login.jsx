@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, session } from '../api.js';
 import { Icon, Spinner, Wordmark } from '../ui.jsx';
 
@@ -12,6 +12,10 @@ export default function Login() {
   const [step, setStep] = useState(session.phone ? 'passcode' : 'phone');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  // Message left by a forced sign-out (e.g. the account was blocked).
+  const [notice] = useState(() => {
+    try { const n = sessionStorage.getItem('tm_notice'); sessionStorage.removeItem('tm_notice'); return n || ''; } catch { return ''; }
+  });
   const [shake, setShake] = useState(false);
   const [checking, setChecking] = useState(false);
 
@@ -66,8 +70,10 @@ export default function Login() {
   if (step === 'phone') {
     return (
       <div className="login">
+        <Link to="/welcome" className="icon-btn login-back" aria-label="Back to home"><Icon name="back" /></Link>
         <div className="login-brand"><Wordmark size={40} /></div>
         <p className="login-tag">Shop now. Pay in 4.<br />No hidden fees.</p>
+        {notice && <p className="login-notice"><Icon name="lock" size={18} /> {notice}</p>}
         <form className="login-phone" onSubmit={(e) => { e.preventDefault(); continuePhone(); }}>
           <label htmlFor="phone">Mobile number</label>
           <div className="phone-input">
@@ -87,6 +93,7 @@ export default function Login() {
   return (
     <div className="login passcode">
       <div className="passcode-top">
+        {notice && !error && <p className="login-notice"><Icon name="lock" size={18} /> {notice}</p>}
         <h1>Enter your passcode</h1>
         <div className={'dots' + (shake ? ' shake' : '')}>
           {[0, 1, 2, 3].map((i) => <span key={i} className={i < code.length ? 'on' : ''} />)}

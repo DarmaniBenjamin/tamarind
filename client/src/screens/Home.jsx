@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, money, shortDate } from '../api.js';
 import { Avatar, CountUp, Icon, Sheet, Skeleton, Toast, TopBar, Wordmark } from '../ui.jsx';
 import { useLive } from '../live.js';
+import { LockedScreen, isVerified } from './Locked.jsx';
 
 // Shown instead of the money cards while an application is waiting or was declined.
 function ApplicationStatus({ me }) {
@@ -54,7 +55,7 @@ export default function Home() {
   // Live: refresh when anything changes on this account, and celebrate an approval.
   useLive((e) => {
     loadMe();
-    const msg = { customer_approved: "You're verified! Sign the agreement to get your card.", id_photos_requested: 'We need new ID photos from you.', limit_changed: 'Your spending limit was updated.' }[e.action];
+    const msg = { customer_approved: "You're verified! Sign the agreement to get your card.", id_verified: "Your ID is verified. You're all set!", id_photos_requested: 'We need new ID photos from you.', limit_changed: 'Your spending limit was updated.' }[e.action];
     if (msg) { setToast(msg); setTimeout(() => setToast(''), 3500); }
   });
 
@@ -87,7 +88,8 @@ export default function Home() {
         </div>
       ) : (
       <>
-      {me && me.status === 'approved' && !me.hasCard && (
+      {me && !isVerified(me) && <div className="home-locked"><LockedScreen me={me} what="your card" /></div>}
+      {me && isVerified(me) && me.status === 'approved' && !me.hasCard && (
         <Link to="/agreement" className="activate-banner">
           <span className="status-icon"><Icon name="card" size={20} /></span>
           <span><b>Your card is ready</b><small>Read and sign the agreement to get it</small></span>
@@ -99,20 +101,20 @@ export default function Home() {
           <><Skeleton h={150} /><Skeleton h={150} /></>
         ) : (
           <>
-            <Link to="/card" className="hero-card">
+            {me.power !== null && <Link to="/card" className="hero-card">
               <div className="hero-label"><Icon name="bolt" size={16} /> Your purchasing power</div>
               <div className="hero-amount"><CountUp cents={me.power} whole /></div>
               <span className={'chip ' + (late ? 'chip-red' : 'chip-violet')}>
                 {late ? 'Paused' : `of ${money(me.limit, { whole: true })} limit`}
               </span>
-            </Link>
-            <Link to="/manage" className="hero-card">
+            </Link>}
+            {(me.power !== null || me.dueThisMonth > 0) && <Link to="/manage" className="hero-card">
               <div className="hero-label">{late ? 'Overdue' : `Due in ${month}`}</div>
               <div className="hero-amount"><CountUp cents={me.dueThisMonth} whole /> <Icon name="chevron" size={20} /></div>
               <span className={'chip ' + (late ? 'chip-red' : 'chip-green')}>
                 {late ? 'Pay now to unlock card' : <><Icon name="check" size={13} stroke={2.5} /> On track</>}
               </span>
-            </Link>
+            </Link>}
           </>
         )}
       </div>

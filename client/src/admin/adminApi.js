@@ -39,9 +39,13 @@ const ACTIONS = {
   id_photo_uploaded: 'ID photo uploaded',
   id_photos_requested: 'New ID photos requested',
   agreement_accepted: 'Agreement signed, card issued',
+  id_verified: 'ID verified',
+  account_blocked: 'Account blocked',
+  account_unblocked: 'Account unblocked',
+  customer_deleted: 'Customer deleted',
 };
 export const actionLabel = (a) => ACTIONS[a] || a.replace(/_/g, ' ');
 
 export const dateTime = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export const statusChip = (s) => ({ pending: 'chip-violet', approved: 'chip-green', frozen: 'chip-red', closed: 'chip-red' }[s] || 'chip-violet');
+export const statusChip = (s) => ({ pending: 'chip-violet', approved: 'chip-green', frozen: 'chip-red', closed: 'chip-red', blocked: 'chip-red' }[s] || 'chip-violet');

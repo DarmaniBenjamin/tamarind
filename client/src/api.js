@@ -20,6 +20,12 @@ export async function api(path, { method = 'GET', body } = {}) {
     session.token = null;
     window.location.href = '/login';
   }
+  // Blocked by staff: sign out and explain on the login screen.
+  if (res.status === 403 && data.blocked && path !== '/auth/login') {
+    session.token = null;
+    try { sessionStorage.setItem('tm_notice', data.error); } catch { /* storage unavailable */ }
+    window.location.href = '/login';
+  }
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
 }

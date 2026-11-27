@@ -146,3 +146,18 @@ button.row:disabled { opacity: 0.6; }
 .id-viewer { display: flex; flex-direction: column; gap: 10px; }
 .id-viewer-img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 12px; background: #000; min-height: 200px; }
 .sheet:has(.id-viewer) { max-width: 720px; }
+.chip-gap { margin-left: 6px; }
+.verify-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; }
+
+/* Revoke access */
+.danger-zone { border: 1px solid rgba(255, 93, 108, 0.3); border-radius: 18px; background: rgba(255, 93, 108, 0.05); padding: 4px 14px; }
+.danger-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+.danger-row + .danger-row, .danger-form + .danger-row { border-top: 1px solid var(--line); }
+.danger-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.danger-row small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.btn-danger { flex: none; background: var(--red); color: #fff; padding: 9px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; transition: transform 0.12s ease, opacity 0.2s; }
+.btn-danger:active { transform: scale(0.96); }
+.btn-danger:disabled { opacity: 0.45; }
+.btn-pill.ghost { background: transparent; color: #fff; border: 1px solid var(--line); }
+.danger-form { display: flex; flex-direction: column; gap: 10px; padding: 0 0 14px; animation: rise 0.3s ease backwards; }
+.danger-buttons { display: flex; justify-content: flex-end; gap: 8px; }

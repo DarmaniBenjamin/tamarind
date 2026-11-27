@@ -14,8 +14,9 @@ export function useMe() {
   return me;
 }
 
-// Verified = ID checked and approved by staff (a frozen account is still verified).
-export const isVerified = (me) => me && (me.status === 'approved' || me.status === 'frozen');
+// Verified = staff checked the ID photos and the account is approved (a frozen account is still verified).
+// Accounts approved before ID checks existed are not verified until they upload their ID.
+export const isVerified = (me) => !!me?.idVerified;
 
 export const photosDone = (me) =>
   me?.idPhotos?.includes('id_front') && me?.idPhotos?.includes('selfie') && !me?.idReviewNote;
@@ -39,11 +40,26 @@ export function LockedScreen({ me, what }) {
       <p className="muted">
         {waiting
           ? `You'll get access to ${what} as soon as your ID is approved. This screen updates by itself.`
-          : me.idReviewNote || `Add a photo of your ID and a selfie. Your card, purchasing power and payments unlock once we've verified you.`}
+          : me.idReviewNote || `Add a photo of your ID and a selfie. Your card and purchasing power unlock once we've verified you.`}
       </p>
       {!waiting && <Link to="/verify" className="btn-primary locked-btn">{me.idReviewNote ? 'Take new photos' : 'Verify my ID'}</Link>}
     </div></div>
   );
+}
+
+// Slim reminder for approved customers who still have to verify (they can keep paying what they owe).
+export function VerifyBanner({ me }) {
+  const waiting = photosDone(me);
+  const inner = (
+    <>
+      <span className="status-icon"><Icon name={waiting ? 'clock' : 'lock'} size={20} /></span>
+      <span><b>{waiting ? "We're checking your ID" : 'Verify your ID'}</b>
+        <small>{waiting ? 'Your card unlocks as soon as it is approved' : me.idReviewNote || 'Your card and purchasing power are locked until you do'}</small></span>
+    </>
+  );
+  return waiting
+    ? <div className="activate-banner verify-banner">{inner}</div>
+    : <Link to="/verify" className="activate-banner verify-banner">{inner}<Icon name="chevron" size={18} /></Link>;
 }
 
 // Approved, but the agreement isn't signed yet, so there's no card.

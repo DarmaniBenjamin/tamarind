@@ -485,3 +485,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .agreement-sign.open { opacity: 1; }
 .signature { font-size: 18px; font-style: italic; letter-spacing: 0.02em; }
 @media (min-width: 640px) { .agreement-page .signup-head, .agreement-page .signup-step { max-width: 600px; } .agreement-text { max-height: 52vh; } }
+
+/* Approved before ID checks: reminder banner and Home lock panel */
+.verify-banner { background: linear-gradient(135deg, rgba(108, 92, 245, 0.22), rgba(108, 92, 245, 0.1)); border-color: rgba(140, 125, 255, 0.4); }
+.home-locked .locked { margin-top: 0; }
+.manage-verify { padding-top: 14px; }
+
+.login-notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; margin-bottom: 14px; border-radius: 14px;
+  background: rgba(255, 93, 108, 0.14); border: 1px solid rgba(255, 93, 108, 0.35); color: #ffd3d8; font-size: 14px; line-height: 1.4; text-align: left; }
+.login-notice svg { flex: none; margin-top: 1px; color: var(--red); }
+.login-back { position: absolute; top: calc(env(safe-area-inset-top) + 14px); left: 14px; }

@@ -1,6 +1,7 @@
 // Live updates: one connection to /api/events while the app is open.
 // Screens call useLive(handler) to refresh their data when something changes.
 import { useEffect, useRef } from 'react';
+import { api, session } from './api.js';
 
 const listeners = new Set();
 let source = null;
@@ -14,6 +15,11 @@ export function startLive(token) {
   source.onmessage = (e) => {
     let event;
     try { event = JSON.parse(e.data); } catch { return; }
+    // Account blocked or deleted while the customer app is open: checking /me signs them out.
+    if (current === session.token && ['account_blocked', 'customer_deleted'].includes(event.action)) {
+      api('/me').catch(() => {});
+      return;
+    }
     listeners.forEach((fn) => fn(event));
   };
 }
